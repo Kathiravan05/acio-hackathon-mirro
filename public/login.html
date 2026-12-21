@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Login — Mirro</title>
+    <link rel="stylesheet" href="/css/style.css" />
+  </head>
+  <body class="auth-page">
+    <form id="loginForm" class="auth-card">
+      <h1>Welcome back</h1>
+      <p class="sub">Sign in to open your Mirro whiteboard.</p>
+
+      <label for="email">Email</label>
+      <input id="email" type="email" required placeholder="you@example.com" />
+
+      <label for="password">Password</label>
+      <input id="password" type="password" required placeholder="Your password" />
+
+      <div id="errorBox" class="error"></div>
+      <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+      <div class="switch-link">No account yet? <a href="/signup">Create account</a></div>
+    </form>
+
+    <script type="module">
+      import { api, setToken } from '/js/api.js';
+
+      document.getElementById('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById('errorBox');
+        errBox.style.display = 'none';
+        try {
+          const email = document.getElementById('email').value.trim();
+          const password = document.getElementById('password').value;
+          // Sends login credentials -> Express checks scrypt hash in MySQL -> returns token
+          const res = await api('/api/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({ email, password }),
+          });
+          setToken(res.token);
+          if (res.defaultBoardId) sessionStorage.setItem('mirro_board_id', res.defaultBoardId);
+          window.location.href = '/dashboard'; // Clean URL (no .html!)
+        } catch (err) {
+          errBox.textContent = err.message;
+          errBox.style.display = 'block';
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -1,9 +1,3 @@
-CREATE DATABASE IF NOT EXISTS mirro
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE mirro;
-
 CREATE TABLE IF NOT EXISTS users (
   id            VARCHAR(64) PRIMARY KEY,
   name          VARCHAR(80) NOT NULL,

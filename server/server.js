@@ -18,6 +18,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, '..', 'public');
 const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.IP || '::';
 
 // Strict allowlist of object types allowed on the whiteboard
 const ALLOWED_TYPES = new Set(['sticky', 'rect', 'ellipse', 'text', 'connector', 'frame']);
@@ -240,6 +241,7 @@ app.delete('/api/boards/:boardId/objects/:id', requireAuth, requireBoardRole('ed
 });
 
 // Start listening on port 3000 (serves pages + REST API on one single port)
-app.listen(PORT, () => {
-  console.log(`Mirro Release 1 running at http://localhost:${PORT}`);
+
+app.listen(PORT, HOST, () => {
+  console.log(`Mirro running on http://[${HOST}]:${PORT}`);
 });

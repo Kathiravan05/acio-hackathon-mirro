@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign Up — Mirro</title>
+    <link rel="stylesheet" href="/css/style.css" />
+  </head>
+  <body class="auth-page">
+    <form id="signupForm" class="auth-card">
+      <h1>Create your account</h1>
+      <p class="sub">Get an empty whiteboard ready for your notes.</p>
+
+      <label for="name">Full Name</label>
+      <input id="name" type="text" required placeholder="Maya Patel" />
+
+      <label for="email">Email</label>
+      <input id="email" type="email" required placeholder="you@example.com" />
+
+      <label for="password">Password</label>
+      <input id="password" type="password" required minlength="6" placeholder="At least 6 characters" />
+
+      <div id="errorBox" class="error"></div>
+      <button type="submit" class="btn btn-primary btn-full">Create Account</button>
+      <div class="switch-link">Already have an account? <a href="/login">Sign in</a></div>
+    </form>
+
+    <script type="module">
+      import { api, setToken } from '/js/api.js';
+
+      document.getElementById('signupForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById('errorBox');
+        errBox.style.display = 'none';
+        try {
+          const name = document.getElementById('name').value.trim();
+          const email = document.getElementById('email').value.trim();
+          const password = document.getElementById('password').value;
+          // Creates user + empty board + 'owner' role in MySQL
+          const res = await api('/api/auth/register', {
+            method: 'POST',
+            body: JSON.stringify({ name, email, password }),
+          });
+          setToken(res.token);
+          sessionStorage.setItem('mirro_board_id', res.defaultBoardId);
+          window.location.href = '/dashboard';
+        } catch (err) {
+          errBox.textContent = err.message;
+          errBox.style.display = 'block';
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,197 @@
+/* Complete lightweight stylesheet for Mirro Release 1 */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+  background: #f7f8fa;
+  color: #0f172a;
+}
+
+/* Auth screens (login & signup) */
+.auth-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.auth-card {
+  width: 100%;
+  max-width: 380px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 28px;
+}
+.auth-card h1 { margin: 0 0 6px; font-size: 22px; }
+.auth-card p.sub { margin: 0 0 20px; font-size: 13px; color: #64748b; }
+
+label { display: block; font-size: 13px; font-weight: 500; margin: 12px 0 4px; }
+input, textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: inherit;
+}
+input:focus, textarea:focus { outline: none; border-color: #2563eb; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-primary { background: #2563eb; color: #fff; }
+.btn-primary:hover { background: #1d4ed8; }
+.btn-secondary { background: #fff; color: #334155; border-color: #cbd5e1; }
+.btn-secondary:hover { background: #f8fafc; }
+.btn-full { width: 100%; margin-top: 18px; }
+
+.error {
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13px;
+  display: none;
+}
+.switch-link { margin-top: 16px; text-align: center; font-size: 13px; color: #64748b; }
+.switch-link a { color: #2563eb; text-decoration: none; font-weight: 500; }
+
+/* Dashboard top bar */
+.topbar {
+  height: 56px;
+  background: #fff;
+  border-bottom: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  gap: 16px;
+}
+.brand { font-weight: 700; font-size: 16px; color: #0f172a; }
+.meta { font-size: 13px; color: #64748b; }
+.actions { display: flex; gap: 10px; align-items: center; }
+
+/* Dot-grid whiteboard canvas */
+.board-canvas {
+  position: relative;
+  min-height: calc(100vh - 56px);
+  overflow: auto;
+  background-color: #f7f8fa;
+  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.empty-hint {
+  max-width: 360px;
+  margin: 120px auto;
+  text-align: center;
+  color: #64748b;
+  font-size: 14px;
+  background: #fff;
+  padding: 24px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+}
+
+/* Sticky note card */
+.sticky {
+  position: absolute;
+  width: 200px;
+  min-height: 150px;
+  background: #fef08a;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  padding: 12px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.4;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.sticky.dragging {
+  cursor: grabbing;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+  z-index: 50;
+}
+.sticky-body {
+  flex: 1;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+.sticky-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.sticky-btn {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 5px;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  background: rgba(255, 255, 255, 0.8);
+  color: #0f172a;
+  cursor: pointer;
+}
+.sticky-btn:hover { background: #fff; }
+.sticky-btn.danger:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
+/* Create / Edit modal popup */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.35);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 100;
+}
+.modal {
+  width: 100%;
+  max-width: 360px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 20px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.16);
+}
+.modal h2 { margin: 0 0 12px; font-size: 16px; }
+.color-row { display: flex; gap: 8px; margin-top: 12px; }
+.color-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(15, 23, 42, 0.15);
+  cursor: pointer;
+  padding: 0;
+}
+.color-dot.active {
+  border-color: #2563eb;
+  transform: scale(1.12);
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}

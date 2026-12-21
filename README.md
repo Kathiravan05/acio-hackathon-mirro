@@ -9,10 +9,7 @@ An infinite collaborative whiteboard built with HTML, CSS, JavaScript, Node.js (
 4. `node --max-old-space-size=256 server/server.js`
 
 ## Feature Status
-- [ ] Release 1: Signup/Login, empty dashboard, create & save sticky note
+- [Completed] Release 1: Signup/Login, empty dashboard, create & save sticky note
 - [ ] Release 2: Infinite Canvas 2D, shapes, connectors, RBAC, share links, eval hooks
 - [ ] Release 3: Yjs CRDT realtime sync, offline merge, snapshots & version history
 - [ ] Release 4: Comments, mentions, async Gemini AI facilitator, PNG/SVG/PDF export
-
-## AI Usage Log
-*(Updated as AI features are implemented.)*
