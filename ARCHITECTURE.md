@@ -1,20 +1,20 @@
 # Mirro — Architecture (Current Release 1.1)
 
-This document describes the **current release 1.1** in `acio-hackathon-mirro/`: a lightweight collaborative whiteboard built with **plain HTML + CSS + JavaScript**, **Node.js (Express 5)**, and **MySQL / MariaDB** (designed to run comfortably minimum **2 GB RAM** System).
+This document describes the **current release 1.1** in `acio-hackathon-mirro/`: a lightweight collaborative whiteboard built with **plain HTML + CSS + JavaScript**, **Node.js (Express 5)**, and **MySQL / MariaDB** (designed to run comfortably in **2 GB RAM** system).
 
 ---
 
 ## 1. System Architecture Diagram
 
 ```mermaid
-flowchart LR
-  subgraph Client["Browser Client (public/)"]
+graph LR
+  subgraph Client["Browser Client - public"]
     AuthUI["login.html / signup.html"]
-    DashUI["dashboard.html<br/>+ dashboard.js"]
-    BoardUI["board.html<br/>+ board.js"]
-    ApiJS["js/api.js<br/>(sessionStorage Bearer token)"]
-    ConfirmJS["js/confirm.js<br/>(Delete modal)"]
-    UndoJS["js/undo.js<br/>(50-step Undo/Redo)"]
+    DashUI["dashboard.html + dashboard.js"]
+    BoardUI["board.html + board.js"]
+    ApiJS["js/api.js - Bearer Token"]
+    ConfirmJS["js/confirm.js - Delete Modal"]
+    UndoJS["js/undo.js - Undo and Redo"]
     AuthUI --> ApiJS
     DashUI --> ApiJS
     DashUI --> ConfirmJS
@@ -23,10 +23,10 @@ flowchart LR
     BoardUI --> UndoJS
   end
 
-  subgraph Server["Node.js / Express 5 Server (server/)"]
-    Routes["server.js<br/>Clean HTML routes + REST API"]
-    AuthMW["auth.js<br/>requireAuth + requireBoardRole<br/>scrypt + SHA-256 tokens"]
-    DBPool["db.js<br/>mysql2 Pool (limit: 5)"]
+  subgraph Server["Node.js Express 5 - server"]
+    Routes["server.js - Routes and REST API"]
+    AuthMW["auth.js - scrypt and RBAC"]
+    DBPool["db.js - mysql2 Pool limit 5"]
     Routes --> AuthMW
     AuthMW --> DBPool
     Routes --> DBPool
@@ -41,8 +41,8 @@ flowchart LR
     Templates[("templates")]
   end
 
-  ApiJS -->|"HTTPS / HTTP JSON<br/>Authorization: Bearer token"| Routes
-  DBPool -->|"Parameterized SQL"| DB
+  ApiJS -->|JSON + Bearer token| Routes
+  DBPool -->|Parameterized SQL| DB
 ```
 
 ### Runtime Layer Summary
@@ -62,66 +62,66 @@ flowchart LR
 
 ```mermaid
 erDiagram
-  users ||--o{ sessions : "has"
-  users ||--o{ boards : "owns"
-  users ||--o{ board_members : "joins"
-  boards ||--o{ board_members : "grants role"
-  boards ||--o{ board_objects : "contains"
-  templates ||..o{ boards : "clones objects_json on create"
+  users ||--o{ sessions : has
+  users ||--o{ boards : owns
+  users ||--o{ board_members : joins
+  boards ||--o{ board_members : grants
+  boards ||--o{ board_objects : contains
+  templates ||..o{ boards : clones
 
   users {
-    VARCHAR_64 id PK "e.g. u_a1b2c3d4e5f6"
-    VARCHAR_120 name
-    VARCHAR_190 email UK
-    VARCHAR_20 color "Avatar accent hex"
-    VARCHAR_255 password_hash "salt:scrypt_hex (161 chars)"
-    TIMESTAMP created_at
+    string id PK
+    string name
+    string email UK
+    string color
+    string password_hash
+    timestamp created_at
   }
 
   sessions {
-    VARCHAR_64 token_hash PK "SHA-256 hex of raw token"
-    VARCHAR_64 user_id FK "-> users.id (CASCADE)"
-    BIGINT expires_at "Unix ms (Date.now() + 7d)"
-    TIMESTAMP created_at
+    string token_hash PK
+    string user_id FK
+    bigint expires_at
+    timestamp created_at
   }
 
   boards {
-    VARCHAR_64 id PK "e.g. b_9f8e7d6c5b4a"
-    VARCHAR_120 name
-    VARCHAR_64 owner_id FK "-> users.id (CASCADE)"
-    TIMESTAMP created_at
-    TIMESTAMP updated_at
+    string id PK
+    string name
+    string owner_id FK
+    timestamp created_at
+    timestamp updated_at
   }
 
   board_members {
-    VARCHAR_64 board_id PK, FK "boards.id CASCADE"
-    VARCHAR_64 user_id PK, FK "users.id CASCADE"
-    ENUM role "owner | editor | commenter | viewer"
+    string board_id PK
+    string user_id FK
+    string role
   }
 
   board_objects {
-    VARCHAR_64 id PK "e.g. obj_123456abcdef"
-    VARCHAR_64 board_id FK "-> boards.id (CASCADE)"
-    VARCHAR_24 type "sticky | rect | ellipse | text | connector | frame"
-    INT x
-    INT y
-    INT w "min 140, max 2000"
-    INT h "min 110, max 2000"
-    TEXT text
-    VARCHAR_32 color "default #FEF08A"
-    TIMESTAMP created_at
-    TIMESTAMP updated_at
+    string id PK
+    string board_id FK
+    string type
+    int x
+    int y
+    int w
+    int h
+    string text
+    string color
+    timestamp created_at
+    timestamp updated_at
   }
 
   templates {
-    VARCHAR_64 id PK "e.g. sprint-retro"
-    VARCHAR_120 name
-    VARCHAR_255 description
-    VARCHAR_80 category
-    JSON objects_json "Array of starter objects"
-    TINYINT_1 is_active "1=visible, 0=hidden"
-    INT sort_order
-    TIMESTAMP created_at
+    string id PK
+    string name
+    string description
+    string category
+    string objects_json
+    int is_active
+    int sort_order
+    timestamp created_at
   }
 ```
 
@@ -135,48 +135,48 @@ The same user can be **owner** of one board, **editor** on a teammate's board, a
 ### A. Authentication & Session Flow
 
 ```mermaid
-flowchart TD
+graph TD
   Start(["User submits login or signup"]) --> Validate{"Inputs valid?"}
-  Validate -->|"No"| Err400["400 Bad Request"]
-  Validate -->|"Yes"| Action{"Register or Login?"}
+  Validate -->|No| Err400["400 Bad Request"]
+  Validate -->|Yes| Action{"Register or Login?"}
 
-  Action -->|"Register"| CheckDup{"Email exists?"}
-  CheckDup -->|"Yes"| Err409["409 Conflict"]
-  CheckDup -->|"No"| HashNew["scrypt hash + random 16-byte salt"]
+  Action -->|Register| CheckDup{"Email exists?"}
+  CheckDup -->|Yes| Err409["409 Conflict"]
+  CheckDup -->|No| HashNew["scrypt hash with random salt"]
   HashNew --> InsertUser["INSERT into users"]
-  InsertUser --> CreateToken["makeToken: 256-bit random"]
+  InsertUser --> CreateToken["makeToken 256-bit random"]
 
-  Action -->|"Login"| FindUser["SELECT user by email"]
-  FindUser --> Verify{"scrypt + timingSafeEqual?"}
-  Verify -->|"No"| Err401["401 Invalid credentials"]
-  Verify -->|"Yes"| CreateToken
+  Action -->|Login| FindUser["SELECT user by email"]
+  FindUser --> Verify{"Password matches?"}
+  Verify -->|No| Err401["401 Invalid credentials"]
+  Verify -->|Yes| CreateToken
 
   CreateToken --> HashTok["SHA-256 hashToken"]
-  HashTok --> SaveSess["INSERT into sessions<br/>expires_at = Date.now + 7d"]
-  SaveSess --> ReturnTok["Return raw token + user JSON"]
-  ReturnTok --> StoreBrowser["api.js saves token in<br/>sessionStorage mirro_token"]
+  HashTok --> SaveSess["INSERT into sessions expires_at ms"]
+  SaveSess --> ReturnTok["Return token and user JSON"]
+  ReturnTok --> StoreBrowser["Save token in sessionStorage"]
   StoreBrowser --> Redirect["Redirect to /dashboard"]
 ```
 
 ### B. Authorization (RBAC) Middleware Flow
 
 ```mermaid
-flowchart TD
+graph TD
   Req(["Protected API Request"]) --> Bearer{"Has Bearer token?"}
-  Bearer -->|"Missing"| R401a["401 Authentication required"]
-  Bearer -->|"Present"| Hash["Compute SHA-256 token_hash"]
-  Hash --> Lookup["JOIN sessions + users"]
+  Bearer -->|Missing| R401a["401 Authentication required"]
+  Bearer -->|Present| Hash["Compute SHA-256 token_hash"]
+  Hash --> Lookup["JOIN sessions and users"]
   Lookup --> Valid{"Found and not expired?"}
-  Valid -->|"No"| R401b["401 Invalid or expired session"]
-  Valid -->|"Yes"| AttachUser["Attach req.user and req.tokenHash"]
+  Valid -->|No| R401b["401 Invalid or expired session"]
+  Valid -->|Yes| AttachUser["Attach req.user and req.tokenHash"]
   AttachUser --> NeedRole{"Board route?"}
-  NeedRole -->|"No"| Handler["Run route handler"]
-  NeedRole -->|"Yes"| CheckMem["SELECT role FROM board_members<br/>by board_id and user_id"]
+  NeedRole -->|No| Handler["Run route handler"]
+  NeedRole -->|Yes| CheckMem["SELECT role from board_members"]
   CheckMem --> HasRole{"Role exists?"}
-  HasRole -->|"No"| R403a["403 No access"]
-  HasRole -->|"Yes"| Rank{"User rank >= required rank?"}
-  Rank -->|"No"| R403b["403 Insufficient role"]
-  Rank -->|"Yes"| Handler
+  HasRole -->|No| R403a["403 No access"]
+  HasRole -->|Yes| Rank{"Role rank sufficient?"}
+  Rank -->|No| R403b["403 Insufficient role"]
+  Rank -->|Yes| Handler
 ```
 
 Role rank table: `viewer (1) < commenter (2) < editor (3) < owner (4)`.
@@ -184,24 +184,24 @@ Role rank table: `viewer (1) < commenter (2) < editor (3) < owner (4)`.
 ### C. Dynamic Templates & Board Creation Flow
 
 ```mermaid
-flowchart TD
+graph TD
   LoadDash(["Open /dashboard"]) --> FetchMe["GET /api/auth/me"]
   FetchMe --> RenderBoards["Render My Boards grid"]
-  FetchMe --> FetchTpl["GET /api/templates<br/>WHERE is_active = 1"]
+  FetchMe --> FetchTpl["GET /api/templates is_active = 1"]
   FetchTpl --> RenderTpl["Render template cards"]
 
-  RenderTpl --> ClickTpl["User clicks template or<br/>New Blank Board"]
-  ClickTpl --> PostBoard["POST /api/boards<br/>name + optional templateId"]
+  RenderTpl --> ClickTpl["Click template or New Blank Board"]
+  ClickTpl --> PostBoard["POST /api/boards"]
   PostBoard --> BeginTx["MySQL Transaction BEGIN"]
   BeginTx --> LoadTpl{"templateId set?"}
-  LoadTpl -->|"Yes"| ParseJSON["Read objects_json<br/>parseJsonArray handles MariaDB"]
-  LoadTpl -->|"No"| Blank["Empty objects array"]
+  LoadTpl -->|Yes| ParseJSON["Parse objects_json array"]
+  LoadTpl -->|No| Blank["Empty array"]
   ParseJSON --> InsertBoard["INSERT into boards"]
   Blank --> InsertBoard
-  InsertBoard --> InsertOwner["INSERT into board_members<br/>role = owner"]
-  InsertOwner --> CloneObjs["INSERT each template object<br/>into board_objects"]
+  InsertBoard --> InsertOwner["INSERT owner into board_members"]
+  InsertOwner --> CloneObjs["INSERT objects into board_objects"]
   CloneObjs --> CommitTx["COMMIT"]
-  CommitTx --> OpenBoard["Redirect to /board/:boardId"]
+  CommitTx --> OpenBoard["Redirect to /board/boardId"]
 ```
 
 > Adding or removing templates requires **zero code changes or redeploys** — run `INSERT INTO templates ...` or `UPDATE templates SET is_active = 0 WHERE id = '...'` directly in MySQL.
@@ -209,30 +209,30 @@ flowchart TD
 ### D. Sticky Note Edit, Resize, Delete-Confirm & Undo/Redo Flow
 
 ```mermaid
-flowchart TD
-  Open(["Open /board/:boardId"]) --> CheckAuth["GET /api/auth/me"]
+graph TD
+  Open(["Open /board/boardId"]) --> CheckAuth["GET /api/auth/me"]
   CheckAuth --> Match{"Board in me.boards?"}
-  Match -->|"No"| BackDash["Redirect to /dashboard"]
-  Match -->|"Yes"| RoleUI["Set canEdit = owner or editor"]
-  RoleUI --> LoadObjs["GET /api/boards/:id/objects"]
-  LoadObjs --> Draw["Render sticky notes +<br/>expandBoardIfNeeded"]
+  Match -->|No| BackDash["Redirect to /dashboard"]
+  Match -->|Yes| RoleUI["Set canEdit for owner or editor"]
+  RoleUI --> LoadObjs["GET /api/boards/id/objects"]
+  LoadObjs --> Draw["Render sticky notes and expand board"]
 
   Draw --> Act{"User action"}
-  Act -->|"Add"| PostObj["POST /objects"]
-  Act -->|"Drag / Resize / Blur / Color"| PatchObj["PATCH /objects/:id"]
-  Act -->|"Click Delete"| Confirm{"confirmDialog<br/>confirmed?"}
-  Confirm -->|"Cancel / Esc"| NoOp["No API call"]
-  Confirm -->|"Delete"| DelObj["DELETE /objects/:id"]
+  Act -->|Add| PostObj["POST /objects"]
+  Act -->|Drag Resize Edit Color| PatchObj["PATCH /objects/id"]
+  Act -->|Click Delete| Confirm{"confirmDialog confirmed?"}
+  Confirm -->|Cancel or Esc| NoOp["No API call"]
+  Confirm -->|Delete| DelObj["DELETE /objects/id"]
 
-  PostObj --> PushUndo["Push undo/redo pair<br/>into 50-step stack"]
+  PostObj --> PushUndo["Push to 50-step Undo stack"]
   PatchObj --> PushUndo
   DelObj --> PushUndo
 
-  PushUndo --> UndoKey{"Ctrl+Z / Undo btn?"}
-  UndoKey -->|"Yes"| RunUndo["Execute undo API call<br/>refreshBoard from MySQL"]
-  RunUndo --> PushRedo["Move action to redoStack"]
-  PushRedo --> RedoKey{"Ctrl+Y / Redo btn?"}
-  RedoKey -->|"Yes"| RunRedo["Execute redo API call<br/>refreshBoard from MySQL"]
+  PushUndo --> UndoKey{"Ctrl+Z or Undo btn?"}
+  UndoKey -->|Yes| RunUndo["Run undo API call and refresh"]
+  RunUndo --> PushRedo["Push to Redo stack"]
+  PushRedo --> RedoKey{"Ctrl+Y or Redo btn?"}
+  RedoKey -->|Yes| RunRedo["Run redo API call and refresh"]
 ```
 
 ---
