@@ -2,6 +2,7 @@
 // Loads dynamic templates from MySQL, creates boards, lists user boards, and confirms deletes.
 
 const userNameEl = document.getElementById('userName');
+const myActivityBtn = document.getElementById('myActivityBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 const createBoardBtn = document.getElementById('createBoardBtn');
 const templatesGrid = document.getElementById('templatesGrid');
@@ -11,6 +12,7 @@ const searchInput = document.getElementById('searchInput');
 const toastEl = document.getElementById('toast');
 
 let allBoards = [];
+let currentUserName = '';
 let creating = false;
 let toastTimer = null;
 
@@ -270,6 +272,13 @@ createBoardBtn.addEventListener('click', () => {
 
 searchInput.addEventListener('input', renderBoards);
 
+myActivityBtn.addEventListener('click', () => {
+  openUserAuditModal({
+    userName: currentUserName,
+    onToast: showToast,
+  });
+});
+
 logoutBtn.addEventListener('click', async () => {
   try {
     await api('/api/auth/logout', { method: 'POST' });
@@ -289,6 +298,7 @@ async function init() {
   try {
     const me = await api('/api/auth/me');
     document.body.classList.remove('auth-pending');
+    currentUserName = me.user.name || me.user.email || '';
     userNameEl.textContent = `${me.user.name} (${me.user.email})`;
     allBoards = me.boards || [];
     renderBoards();

@@ -54,6 +54,51 @@ function formatUntitledBoardName(date = new Date()) {
   return `Untitled - ${d} ${t}`;
 }
 
+function shortSnippet(text, maxLen = 40) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  return clean.length > maxLen ? `${clean.slice(0, maxLen)}…` : clean;
+}
+
+// Best-effort private user audit logger — never stores passwords or raw tokens
+async function logUserAudit(userId, boardId, action, details = '') {
+  try {
+    await pool.query(
+      'INSERT INTO user_audit_logs (id, user_id, board_id, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [
+        makeId('aud'),
+        userId || null,
+        boardId || null,
+        String(action || 'event').slice(0, 64),
+        String(details || '').slice(0, 255),
+        Date.now(),
+      ],
+    );
+  } catch (err) {
+    console.error('User audit log write failed:', err.message);
+  }
+}
+
+// Best-effort board activity logger — mirrors into the acting user's private audit log
+async function logActivity(boardId, userId, action, details = '') {
+  try {
+    await pool.query(
+      'INSERT INTO activity_logs (id, board_id, user_id, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [
+        makeId('log'),
+        boardId,
+        userId || null,
+        String(action || 'event').slice(0, 64),
+        String(details || '').slice(0, 255),
+        Date.now(),
+      ],
+    );
+  } catch (err) {
+    console.error('Activity log write failed:', err.message);
+  }
+  await logUserAudit(userId, boardId, action, details);
+}
+
 const asyncHandler = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -112,6 +157,7 @@ app.post(
       'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
       [tokenHash, userId, expiresAt],
     );
+    await logUserAudit(userId, null, 'auth.signup', `Signed up (${email})`);
 
     res.status(201).json({
       token,
@@ -136,6 +182,7 @@ app.post(
     );
     const user = rows[0];
     if (!user || !(await verifyPassword(password, user.password_hash))) {
+      await logUserAudit(user ? user.id : null, null, 'auth.login_failed', `Failed login attempt (${email})`);
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
@@ -147,6 +194,7 @@ app.post(
       'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
       [tokenHash, user.id, expiresAt],
     );
+    await logUserAudit(user.id, null, 'auth.login', 'Signed in');
 
     res.json({
       token,
@@ -166,6 +214,7 @@ app.post(
     if (tokenHash) {
       await pool.query('DELETE FROM sessions WHERE token_hash = ?', [tokenHash]);
     }
+    await logUserAudit(req.user.id, null, 'auth.logout', 'Signed out');
     res.json({ ok: true });
   }),
 );
@@ -285,6 +334,14 @@ app.post(
       }
 
       await conn.commit();
+      await logActivity(
+        boardId,
+        req.user.id,
+        'board.created',
+        templateId
+          ? `Created board "${name}" from template "${defaultName}"`
+          : `Created board "${name}"`,
+      );
       res.status(201).json({
         board: { id: boardId, name, role: 'owner', objectCount: templateObjects.length },
       });
@@ -306,12 +363,18 @@ app.patch(
     const rawName = String(req.body?.name ?? '').trim();
     const name = (rawName || formatUntitledBoardName()).slice(0, 120);
 
-    const [result] = await pool.query(
+    const [existing] = await pool.query('SELECT name FROM boards WHERE id = ?', [boardId]);
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Board not found.' });
+    }
+    const oldName = existing[0].name;
+
+    await pool.query(
       'UPDATE boards SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
       [name, boardId],
     );
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ error: 'Board not found.' });
+    if (oldName !== name) {
+      await logActivity(boardId, req.user.id, 'board.renamed', `Renamed board from "${oldName}" to "${name}"`);
     }
     res.json({ ok: true, board: { id: boardId, name } });
   }),
@@ -323,6 +386,9 @@ app.delete(
   requireBoardRole('owner'),
   asyncHandler(async (req, res) => {
     const { boardId } = req.params;
+    const [existing] = await pool.query('SELECT name FROM boards WHERE id = ?', [boardId]);
+    const boardName = existing[0]?.name || boardId;
+
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
@@ -331,6 +397,7 @@ app.delete(
       await conn.query('DELETE FROM board_members WHERE board_id = ?', [boardId]);
       await conn.query('DELETE FROM boards WHERE id = ?', [boardId]);
       await conn.commit();
+      await logUserAudit(req.user.id, null, 'board.deleted', `Deleted board "${boardName}"`);
       res.json({ ok: true });
     } catch (err) {
       await conn.rollback();
@@ -381,6 +448,15 @@ app.post(
       [id, boardId, type, x, y, w, h, text, color],
     );
     await pool.query('UPDATE boards SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', [boardId]);
+
+    const snippet = shortSnippet(text);
+    const label = type === 'sticky' ? 'sticky note' : type;
+    await logActivity(
+      boardId,
+      req.user.id,
+      'object.added',
+      snippet ? `Added ${label} "${snippet}"` : `Added ${label}`,
+    );
 
     res.status(201).json({
       id,
@@ -442,6 +518,23 @@ app.patch(
     }
 
     await pool.query('UPDATE boards SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', [boardId]);
+
+    const changes = [];
+    if (req.body?.text !== undefined) {
+      const snippet = shortSnippet(req.body.text);
+      changes.push(snippet ? `edited text to "${snippet}"` : 'cleared note text');
+    }
+    if (req.body?.color !== undefined) changes.push('changed color');
+    if (req.body?.w !== undefined || req.body?.h !== undefined) changes.push('resized');
+    if (req.body?.x !== undefined || req.body?.y !== undefined) changes.push('moved');
+    if (req.body?.type !== undefined && ALLOWED_TYPES.has(req.body.type)) {
+      changes.push(`changed type to ${req.body.type}`);
+    }
+    const detail = changes.length > 0
+      ? `Updated note: ${changes.join(', ')}`
+      : 'Updated board object';
+    await logActivity(boardId, req.user.id, 'object.updated', detail);
+
     res.json({ ok: true });
   }),
 );
@@ -452,16 +545,29 @@ app.delete(
   requireBoardRole('editor'),
   asyncHandler(async (req, res) => {
     const { boardId, id } = req.params;
-    const [result] = await pool.query(
-      'DELETE FROM board_objects WHERE id = ? AND board_id = ?',
+    const [existing] = await pool.query(
+      'SELECT type, text FROM board_objects WHERE id = ? AND board_id = ?',
       [id, boardId],
     );
-
-    if (result.affectedRows === 0) {
+    if (existing.length === 0) {
       return res.status(404).json({ error: 'Object not found.' });
     }
 
+    await pool.query(
+      'DELETE FROM board_objects WHERE id = ? AND board_id = ?',
+      [id, boardId],
+    );
     await pool.query('UPDATE boards SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', [boardId]);
+
+    const label = existing[0].type === 'sticky' ? 'sticky note' : existing[0].type;
+    const snippet = shortSnippet(existing[0].text);
+    await logActivity(
+      boardId,
+      req.user.id,
+      'object.deleted',
+      snippet ? `Deleted ${label} "${snippet}"` : `Deleted ${label}`,
+    );
+
     res.json({ ok: true });
   }),
 );
@@ -540,6 +646,13 @@ app.post(
       [boardId, targetUserId, role],
     );
 
+    await logActivity(
+      boardId,
+      req.user.id,
+      'member.invited',
+      existing[0] ? `Changed ${email} role to ${role}` : `Invited ${email} as ${role}`,
+    );
+
     const members = await listBoardMembers(boardId);
     res.json({ members });
   }),
@@ -552,7 +665,10 @@ app.delete(
   asyncHandler(async (req, res) => {
     const { boardId, userId } = req.params;
     const [existing] = await pool.query(
-      'SELECT role FROM board_members WHERE board_id = ? AND user_id = ?',
+      `SELECT bm.role, u.email
+       FROM board_members bm
+       LEFT JOIN users u ON u.id = bm.user_id
+       WHERE bm.board_id = ? AND bm.user_id = ?`,
       [boardId, userId],
     );
     if (existing.length === 0) {
@@ -563,6 +679,12 @@ app.delete(
     }
 
     await pool.query('DELETE FROM board_members WHERE board_id = ? AND user_id = ?', [boardId, userId]);
+    await logActivity(
+      boardId,
+      req.user.id,
+      'member.removed',
+      `Removed ${existing[0].email || 'member'} from board`,
+    );
     const members = await listBoardMembers(boardId);
     res.json({ members });
   }),
@@ -590,6 +712,13 @@ app.post(
       [token, boardId, role, req.user.id, expiresAt],
     );
 
+    await logActivity(
+      boardId,
+      req.user.id,
+      'share.created',
+      `Created ${role} invite link (${days}d)`,
+    );
+
     res.status(201).json({
       shareLink: { token, role, expiresAt },
     });
@@ -609,6 +738,7 @@ app.delete(
     if (result.affectedRows === 0) {
       return res.status(404).json({ error: 'Share link not found.' });
     }
+    await logActivity(boardId, req.user.id, 'share.revoked', 'Revoked invite link');
     res.json({ ok: true });
   }),
 );
@@ -664,14 +794,86 @@ app.post(
         'UPDATE board_members SET role = ? WHERE board_id = ? AND user_id = ?',
         [link.role, link.boardId, req.user.id],
       );
+      await logActivity(
+        link.boardId,
+        req.user.id,
+        'member.joined',
+        `Upgraded role from ${currentRole} to ${link.role} via invite link`,
+      );
     } else {
       await pool.query(
         'INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, ?)',
         [link.boardId, req.user.id, link.role],
       );
+      await logActivity(
+        link.boardId,
+        req.user.id,
+        'member.joined',
+        `Joined board as ${link.role} via invite link`,
+      );
     }
 
     res.json({ boardId: link.boardId, role: finalRole });
+  }),
+);
+
+// ==========================================
+// BOARD ACTIVITY LOGS (Release 2.2 — visible to all board members)
+// ==========================================
+app.get(
+  '/api/boards/:boardId/logs',
+  requireAuth,
+  requireBoardRole('viewer'),
+  asyncHandler(async (req, res) => {
+    const rawLimit = Number(req.query?.limit ?? 50);
+    const limit = Math.min(200, Math.max(1, Math.round(rawLimit || 50)));
+
+    const [logs] = await pool.query(
+      `SELECT
+         al.id,
+         al.action,
+         al.details,
+         al.created_at AS createdAt,
+         u.name AS userName,
+         u.email AS userEmail,
+         u.color AS userColor
+       FROM activity_logs al
+       LEFT JOIN users u ON u.id = al.user_id
+       WHERE al.board_id = ?
+       ORDER BY al.created_at DESC
+       LIMIT ?`,
+      [req.params.boardId, limit],
+    );
+    res.json({ logs });
+  }),
+);
+
+// ==========================================
+// USER AUDIT LOGS (Release 2.3 — strictly private to the signed-in user)
+// ==========================================
+app.get(
+  '/api/audit-logs',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const rawLimit = Number(req.query?.limit ?? 50);
+    const limit = Math.min(200, Math.max(1, Math.round(rawLimit || 50)));
+
+    const [logs] = await pool.query(
+      `SELECT
+         ual.id,
+         ual.board_id AS boardId,
+         b.name AS boardName,
+         ual.action,
+         ual.details,
+         ual.created_at AS createdAt
+       FROM user_audit_logs ual
+       LEFT JOIN boards b ON b.id = ual.board_id
+       WHERE ual.user_id = ?
+       ORDER BY ual.created_at DESC
+       LIMIT ?`,
+      [req.user.id, limit],
+    );
+    res.json({ logs });
   }),
 );
 

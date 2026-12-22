@@ -1,6 +1,6 @@
 # Mirro — Step-by-Step Setup Guide
 
-Follow this guide to run **Mirro (Release 2.1)** locally on your computer and deploy updates to **alwaysdata.net**.
+Follow this guide to run **Mirro (Release 2.2)** locally on your computer.
 
 ---
 
@@ -41,7 +41,7 @@ Run **`sql/schema.sql`** in MySQL Workbench, phpMyAdmin, or the terminal:
 ```bash
 mysql -u root -p mirro < sql/schema.sql
 ```
-This creates all **7 tables** (`users`, `sessions`, `boards`, `board_members`, `board_objects`, `templates`, `share_links`) and inserts **3 starter templates**.
+This creates all **9 tables** (`users`, `sessions`, `boards`, `board_members`, `board_objects`, `templates`, `share_links`, `activity_logs`, `user_audit_logs`) and inserts **3 starter templates**.
 
 ### Step 4: Start the server
 ```bash
@@ -70,13 +70,36 @@ ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) NOT NULL;
 -- 2. Add created_at on board_objects (if missing)
 ALTER TABLE board_objects ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
--- 3. Create templates & share_links tables (safe to re-run from sql/schema.sql)
+-- 3. Create templates, share_links, activity_logs & user_audit_logs tables (safe to re-run from sql/schema.sql)
+CREATE TABLE IF NOT EXISTS activity_logs (
+  id VARCHAR(64) PRIMARY KEY,
+  board_id VARCHAR(64) NOT NULL,
+  user_id VARCHAR(64) NULL,
+  action VARCHAR(64) NOT NULL,
+  details VARCHAR(255) NOT NULL DEFAULT '',
+  created_at BIGINT NOT NULL,
+  INDEX idx_activity_board_time (board_id, created_at),
+  CONSTRAINT fk_activity_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,
+  CONSTRAINT fk_activity_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_audit_logs (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NULL,
+  board_id VARCHAR(64) NULL,
+  action VARCHAR(64) NOT NULL,
+  details VARCHAR(255) NOT NULL DEFAULT '',
+  created_at BIGINT NOT NULL,
+  INDEX idx_audit_user_time (user_id, created_at),
+  CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_audit_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE SET NULL
+);
 ```
-Then re-run the `templates` and `share_links` sections of `sql/schema.sql` (they use `CREATE TABLE IF NOT EXISTS` and `INSERT IGNORE`, so existing data stays safe).
+Then re-run the `templates` and `share_links` sections of `sql/schema.sql` if missing (they use `CREATE TABLE IF NOT EXISTS` and `INSERT IGNORE`, so existing data stays safe).
 
 ---
 
-## 4. Testing Release 2.0 & 2.1 Locally
+## 4. Testing Release 2.0 – 2.2 Locally
 
 1. **Boards Hub, One-Click Create, Rename & Dynamic Templates:**
    - Sign up on `/signup` → creates a user and opens `/dashboard`.
@@ -113,28 +136,12 @@ Then re-run the `templates` and `share_links` sections of `sql/schema.sql` (they
    - Confirm it returns `board_id`, `owner_token`, `editor_token`, `commenter_token`, and `viewer_token`.
    - Set `ENABLE_EVAL_HOOKS=false` back when done!
 
----
-
-## 5. Deploying Updates to alwaysdata.net
-
-1. On your computer, check `git status` (confirm `.env` is **not** listed), then commit and push:
-   ```bash
-   git add .
-   git commit -m "Release 2.1: one-click board create and rename (board + dashboard)"
-   git push
-   ```
-2. In your alwaysdata SSH terminal (`~/www/acio-hackathon-mirro`):
-   ```bash
-   git pull
-   npm install --omit=dev
-   ```
-3. Run the `templates` and `share_links` SQL (from `sql/schema.sql`) in your alwaysdata **phpMyAdmin / MySQL** database.
-4. Confirm your alwaysdata Site command uses:
-   ```text
-   node --max-old-space-size=160 server/server.js
-   ```
-   *(Fits safely inside alwaysdata's 256 MB RAM free tier.)*
-5. Click **Restart** in the alwaysdata Sites panel and test in an **incognito window**.
+5. **Board Activity Log & Private User Audit Log (Release 2.2):**
+   - Open any board → make a few changes (rename board, add/edit/move/delete a note, create a share link).
+   - Click **Activity** in the board top bar → confirm the slide-over drawer lists **who**, **what**, and **when** (newest first) with a working **Refresh** button.
+   - Sign in as a **viewer** (or **commenter** / **editor**) on that board → confirm they can also click **Activity** and see the same board's logs.
+   - Confirm a user who is **not** a member of that board gets **`403`** from `GET /api/boards/<id>/logs`.
+   - Go to `/dashboard` → click **My Activity** → confirm your private log captures **signup, login, failed login, logout, deleted boards**, and all board/note/sharing actions, and never shows another user's events.
 
 ---
 
@@ -142,7 +149,6 @@ Then re-run the `templates` and `share_links` sections of `sql/schema.sql` (they
 
 | Error | Cause | Fix |
 | --- | --- | --- |
-| `Unknown column 'created_at' in 'order clause'` | Old `board_objects` table | Run `ALTER TABLE board_objects ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;` |
 | `Invalid or expired session` right after login | Old `server.js` saved a `Date` instead of ms number | Use `Date.now() + SESSION_MS` (already fixed in `server/server.js`) |
 | `401 Unauthorized` opening `/board/<id>` | Missing `Authorization: Bearer` header | Use the single `public/js/api.js` helper on all pages |
 | `403 Eval hooks disabled` | `ENABLE_EVAL_HOOKS` is `false` | Expected on live site; set `true` in `.env` only during eval tests |

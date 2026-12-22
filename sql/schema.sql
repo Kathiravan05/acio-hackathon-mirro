@@ -107,6 +107,37 @@ CREATE TABLE IF NOT EXISTS share_links (
   CONSTRAINT fk_share_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
 );
 
+-- Activity logs per board (who did what, and when)
+-- created_at stores Unix timestamp in milliseconds to match sessions / share_links (timezone-safe)
+CREATE TABLE IF NOT EXISTS activity_logs (
+  id VARCHAR(64) PRIMARY KEY,
+  board_id VARCHAR(64) NOT NULL,
+  user_id VARCHAR(64) NULL,
+  action VARCHAR(64) NOT NULL,
+  details VARCHAR(255) NOT NULL DEFAULT '',
+  created_at BIGINT NOT NULL,
+  INDEX idx_activity_board_time (board_id, created_at),
+  CONSTRAINT fk_activity_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,
+  CONSTRAINT fk_activity_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- Private per-user app-wide audit logs (signup, login, failed login, logout, and every action)
+-- board_id uses ON DELETE SET NULL so deleted boards remain visible in the user's own history.
+-- Never store passwords or raw session/invite tokens here.
+CREATE TABLE IF NOT EXISTS user_audit_logs (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NULL,
+  board_id VARCHAR(64) NULL,
+  action VARCHAR(64) NOT NULL,
+  details VARCHAR(255) NOT NULL DEFAULT '',
+  created_at BIGINT NOT NULL,
+  INDEX idx_audit_user_time (user_id, created_at),
+  CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_audit_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE SET NULL
+);
+
 -- If upgrading an OLD database missing created_at on board_objects, run manually:
 -- ALTER TABLE board_objects ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
 -- ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) NOT NULL;
+
+

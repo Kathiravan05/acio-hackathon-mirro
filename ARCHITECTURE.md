@@ -1,6 +1,6 @@
-# Mirro — Architecture (Release 2.1)
+# Mirro — Architecture (Release 2.2)
 
-This document describes **Release 2.1** in `acio-hackathon-mirro/`: a lightweight collaborative whiteboard built with **plain HTML + CSS + JavaScript**, **Node.js (Express 5)**, and **MySQL / MariaDB**.
+This document describes **Release 2.2** in `acio-hackathon-mirro/`: a lightweight collaborative whiteboard built with **plain HTML + CSS + JavaScript**, **Node.js (Express 5)**, and **MySQL / MariaDB**.
 
 ---
 
@@ -14,6 +14,7 @@ flowchart LR
     DashUI["dashboard page and controller"]
     BoardUI["board page and controller"]
     ShareJS["share.js - Share Modal"]
+    LogsJS["logs.js - Activity and Audit Drawer"]
     ApiJS["api.js - Bearer Token"]
     ConfirmJS["confirm.js - Delete Modal"]
     UndoJS["undo.js - Undo and Redo"]
@@ -21,10 +22,12 @@ flowchart LR
     ShareUI --> ApiJS
     DashUI --> ApiJS
     DashUI --> ConfirmJS
+    DashUI --> LogsJS
     BoardUI --> ApiJS
     BoardUI --> ConfirmJS
     BoardUI --> UndoJS
     BoardUI --> ShareJS
+    BoardUI --> LogsJS
   end
 
   subgraph Server["Node.js Express 5 - server"]
@@ -36,7 +39,7 @@ flowchart LR
     Routes --> DBPool
   end
 
-  MySQL[("MySQL 8 or MariaDB - 7 tables")]
+  MySQL[("MySQL 8 or MariaDB - 9 tables")]
 
   ApiJS -->|JSON and Bearer token| Routes
   DBPool -->|Parameterized SQL| MySQL
@@ -47,15 +50,15 @@ flowchart LR
 | Layer | Responsibility | Key Files |
 | --- | --- | --- |
 | **Presentation** | Clean HTML views, shared CSS, `auth-pending` anti-flash guard | `public/*.html`, `public/css/*.css` |
-| **Client Helpers** | Unified Bearer API client, confirm modal, Undo/Redo stack, Share modal | `public/js/api.js`, `confirm.js`, `undo.js`, `share.js` |
-| **Page Controllers** | Boards Hub (templates, one-click create, filter, rename, delete) & Board Canvas (inline rename, infinite drag-to-pan, zoom, drag/resize/edit/color notes) | `public/js/dashboard.js`, `board.js` |
-| **API & Routing** | Clean page URLs, REST CRUD, sharing/invite routes, env-gated eval hook | `server/server.js` |
+| **Client Helpers** | Unified Bearer API client, confirm modal, Undo/Redo stack, Share modal, shared Activity & Audit drawer | `public/js/api.js`, `confirm.js`, `undo.js`, `share.js`, `logs.js` |
+| **Page Controllers** | Boards Hub (templates, one-click create, filter, rename, delete, My Activity) & Board Canvas (inline rename, infinite drag-to-pan, zoom, drag/resize/edit/color notes) | `public/js/dashboard.js`, `board.js` |
+| **API & Routing** | Clean page URLs, REST CRUD, sharing/invite routes, board activity & private user audit logs, env-gated eval hook | `server/server.js` |
 | **Auth & RBAC** | `scrypt` password hashing, SHA-256 session tokens, per-board role checks | `server/auth.js` |
 | **Persistence** | Pooled MySQL connections (`connectionLimit: 5`), MariaDB/MySQL JSON helper | `server/db.js`, `sql/schema.sql` |
 
 ---
 
-## 2. Data Model (7 Tables)
+## 2. Data Model (9 Tables)
 
 ```mermaid
 erDiagram
@@ -63,9 +66,13 @@ erDiagram
   users ||--o{ boards : owns
   users ||--o{ board_members : joins
   users ||--o{ share_links : creates
+  users ||--o{ activity_logs : performs
+  users ||--o{ user_audit_logs : records
   boards ||--o{ board_members : grants
   boards ||--o{ board_objects : contains
   boards ||--o{ share_links : shares
+  boards ||--o{ activity_logs : logs
+  boards ||--o{ user_audit_logs : relates
   templates ||--o{ boards : clones
 
   users {
@@ -130,6 +137,24 @@ erDiagram
     string created_by FK
     bigint expires_at
     timestamp created_at
+  }
+
+  activity_logs {
+    string id PK
+    string board_id FK
+    string user_id FK
+    string action
+    string details
+    bigint created_at
+  }
+
+  user_audit_logs {
+    string id PK
+    string user_id FK
+    string board_id FK
+    string action
+    string details
+    bigint created_at
   }
 ```
 
@@ -235,6 +260,25 @@ flowchart TD
   DelObj --> Undo
 ```
 
+### F. Board Activity & Private User Audit Log Flow (Release 2.2)
+
+```mermaid
+flowchart TD
+  AuthEvt(["Signup, login, failed login, logout"]) --> AuditOnly["Insert into user_audit_logs"]
+  BoardEvt(["Board, note, or sharing mutation"]) --> SaveDB["Persist main change in MySQL"]
+  SaveDB --> BoardLog["Insert into activity_logs"]
+  BoardLog --> AuditOnly
+  BoardDel(["Board deleted"]) --> AuditOnly
+
+  Member(["Authorized member clicks Activity"]) --> FetchBoardLogs["GET board logs limit 100"]
+  FetchBoardLogs --> CheckRole{"Viewer role or higher"}
+  CheckRole -->|No| DenyLog["403 No access"]
+  CheckRole -->|Yes| BoardDrawer["Show shared board history"]
+
+  User(["Signed-in user clicks My Activity"]) --> FetchAudit["GET audit-logs for req.user.id"]
+  FetchAudit --> UserDrawer["Show private account history"]
+```
+
 ---
 
 ## 4. API Endpoint Map
@@ -263,6 +307,8 @@ flowchart TD
 | `DELETE` | `/api/boards/:boardId/share-links/:token` | `owner` | Revoke an invite link |
 | `GET` | `/api/share/:token` | Public | Preview board name and invited role |
 | `POST` | `/api/share/:token/join` | Authenticated | Join board without downgrading existing role |
+| `GET` | `/api/boards/:boardId/logs` | `viewer` | Fetch newest shared board activity logs (`?limit=1..200`, default `50`) |
+| `GET` | `/api/audit-logs` | Authenticated | Fetch only the signed-in user's private audit logs (`?limit=1..200`, default `50`) |
 | `POST` | `/api/eval/session` | Env-gated | Create fresh eval board + 4 role tokens (`ENABLE_EVAL_HOOKS=true`) |
 
 ---
@@ -271,9 +317,12 @@ flowchart TD
 
 | Decision | Why | Trade-off |
 | --- | --- | --- |
-| **Express clean routes** | Single process hides `.html`| Slightly more route boilerplate in `server.js` |
+| **Express clean routes** | Single process hides `.html` | Slightly more route boilerplate in `server.js` |
 | **`sessionStorage` + anti-flash guard** | Lets you test different users/roles in separate tabs simultaneously | Closing a tab clears that tab's login |
-| **`expires_at` as Unix `BIGINT` ms** | Avoids MySQL/Node timezone mismatches | Less human-readable in phpMyAdmin than `DATETIME` |
+| **`expires_at` & log `created_at` as `BIGINT` ms** | Avoids MySQL/Node timezone mismatches | Less human-readable in phpMyAdmin than `DATETIME` |
+| **Separate `activity_logs` & `user_audit_logs`** | Collaborators see board history without ever exposing private login or cross-board history | Two lightweight tables instead of one |
+| **`ON DELETE SET NULL` on `user_audit_logs.board_id`** | Deleted boards remain visible in a user's personal audit trail | `boardName` becomes `null` after deletion (`details` keeps the name) |
+| **Best-effort `logActivity()` / `logUserAudit()`** | A logging error never breaks auth, board, or sticky-note requests | Small extra `INSERT` per action |
 | **Templates in MySQL (`is_active`)** | Add, edit, or hide templates live with SQL — no redeploy needed | One extra query on dashboard load |
 | **`parseJsonArray()` helper** | MariaDB returns `JSON` columns as strings; MySQL 8 may return arrays | Keeps local and alwaysdata behavior identical |
 | **Share links never assign `owner`** | Prevents privilege escalation via leaked URL | Ownership stays explicit in `boards.owner_id` |
@@ -289,7 +338,8 @@ flowchart TD
 - **SQL injection defense:** Parameterized `?` placeholders on every query.
 - **XSS defense:** Safe DOM APIs (`textContent` / `.value`), zero `innerHTML` injection of user data.
 - **Open-redirect defense:** `?next=` redirects accept only relative paths starting with `/` (and not `//`).
-- **Server-side RBAC:** Every board, object, and sharing route checks `board_members` server-side.
+- **Server-side RBAC:** Every board, object, sharing, and log route checks `board_members` server-side.
+- **Private audit isolation:** `GET /api/audit-logs` queries strictly `WHERE user_id = req.user.id` and never logs passwords or raw tokens.
 - **Input clamping:** Dimensions clamped (`w: 140..2000`, `h: 110..2000`), types whitelisted, text capped at 5,000 chars.
 - **Secrets hygiene:** `.env` ignored via `.gitignore`; only `.env.example` committed.
 
@@ -297,9 +347,10 @@ flowchart TD
 
 ## 7. Release Status & Roadmap
 
-- **Release 1.0 (Done):** Auth, MySQL schema, basic White Board with Sticky-note CRUD (add, drag, delete).
+- **Release 1.0 (Done):** Auth, MySQL schema, basic board & sticky-note CRUD (add, drag, delete).
 - **Release 1.1 (Done):** Boards Hub, dynamic MySQL templates, editable/colored/resizable sticky notes, infinite drag-to-pan & zoom (`−`/`100%`/`+`/`Fit`, `Ctrl+Wheel`), delete confirmation, Undo/Redo, anti-flash redirect guard.
 - **Release 2.0 (Done):** `share_links` table, Share/Invite modal, `/share/:token` join flow, server-side RBAC enforcement, env-gated `POST /api/eval/session`.
-- **Release 2.1 (Done):** Added rename feature for board, local `Untitled - <date time>` default, owner-only `PATCH /api/boards/:boardId`, inline board top-bar rename (`Enter`/blur save, `Esc` cancel), and dashboard **Rename** modal.
-- **Release 3.0 (Next):** Realtime multi-user sync (`ws` + `yjs`), live cursors/names, IndexedDB offline edit merge, snapshot + WAL compaction, version history restore, Canvas 2D renderer for 2,000+ objects.
+- **Release 2.1 (Done):** Added rename feature for boards in board and dashboard, local `Untitled - <date time>` default, owner-only `PATCH /api/boards/:boardId`, inline board top-bar rename (`Enter`/blur save, `Esc` cancel), and dashboard **Rename** modal.
+- **Release 2.2 (Done):** Shared **Board Activity Logs** (`activity_logs`, `GET /api/boards/:boardId/logs` for all authorized board roles) + private **User Audit Logs** (`user_audit_logs`, `GET /api/audit-logs`, capturing signup/login/failed login/logout/board deletes and mirroring all board actions) using one shared slide-over drawer (`logs.js`).
+- **Release 3.0 (Planned):** Realtime multi-user sync (`ws` + `yjs`), live cursors/names, IndexedDB offline edit merge, snapshot + WAL compaction, version history restore, Canvas 2D renderer for 2,000+ objects.
 - **Release 4.0 (Planned):** Comments & `@mentions` notifications, async AI facilitator (cluster, text-to-diagram, summary with collaborative undo), PNG/SVG/PDF export.

@@ -16,6 +16,7 @@ const roleBadgeEl = document.getElementById('roleBadge');
 const addStickyBtn = document.getElementById('addStickyBtn');
 const undoBtn = document.getElementById('undoBtn');
 const redoBtn = document.getElementById('redoBtn');
+const activityBtn = document.getElementById('activityBtn');
 const shareBtn = document.getElementById('shareBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 const zoomOutBtn = document.getElementById('zoomOutBtn');
@@ -550,6 +551,14 @@ addStickyBtn.addEventListener('click', async () => {
   } catch (err) {
     showToast(err.message || 'Could not create sticky note');
   }
+});
+
+activityBtn.addEventListener('click', () => {
+  openActivityModal({
+    boardId,
+    boardName: currentBoardName,
+    onToast: showToast,
+  });
 });
 
 shareBtn.addEventListener('click', () => {
