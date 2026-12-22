@@ -48,6 +48,12 @@ function clampCoord(val, fallback = 80) {
   return Math.min(100000, Math.max(-100000, Math.round(n)));
 }
 
+function formatUntitledBoardName(date = new Date()) {
+  const d = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const t = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  return `Untitled - ${d} ${t}`;
+}
+
 const asyncHandler = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -228,7 +234,7 @@ app.post(
     const templateId = req.body?.templateId ? String(req.body.templateId).trim() : null;
 
     let templateObjects = [];
-    let defaultName = 'Untitled Board';
+    let defaultName = formatUntitledBoardName();
 
     if (templateId) {
       const [tplRows] = await pool.query(
@@ -288,6 +294,26 @@ app.post(
     } finally {
       conn.release();
     }
+  }),
+);
+
+app.patch(
+  '/api/boards/:boardId',
+  requireAuth,
+  requireBoardRole('owner'),
+  asyncHandler(async (req, res) => {
+    const { boardId } = req.params;
+    const rawName = String(req.body?.name ?? '').trim();
+    const name = (rawName || formatUntitledBoardName()).slice(0, 120);
+
+    const [result] = await pool.query(
+      'UPDATE boards SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      [name, boardId],
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: 'Board not found.' });
+    }
+    res.json({ ok: true, board: { id: boardId, name } });
   }),
 );
 

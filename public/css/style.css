@@ -19,7 +19,8 @@ body.auth-pending {
 .btn-primary,
 .btn-outline,
 .btn-tool,
-.btn-danger-ghost {
+.btn-danger-ghost,
+.btn-ghost {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -54,6 +55,18 @@ body.auth-pending {
 .btn-outline:hover:not(:disabled),
 .btn-tool:hover:not(:disabled) {
   background: #f8fafc;
+}
+
+.btn-ghost {
+  padding: 6px 10px;
+  background: transparent;
+  color: #475569;
+  border: 1px solid transparent;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  color: #0f172a;
+  background: #f1f5f9;
 }
 
 .btn-danger-ghost {

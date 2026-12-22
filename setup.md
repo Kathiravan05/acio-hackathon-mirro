@@ -1,6 +1,6 @@
 # Mirro — Step-by-Step Setup Guide
 
-Follow this guide to run **Mirro (Release 2)** locally on your computer and deploy.
+Follow this guide to run **Mirro (Release 2.1)** locally on your computer and deploy updates to **alwaysdata.net**.
 
 ---
 
@@ -76,10 +76,14 @@ Then re-run the `templates` and `share_links` sections of `sql/schema.sql` (they
 
 ---
 
-## 4. Testing Release 2 Locally
+## 4. Testing Release 2.0 & 2.1 Locally
 
-1. **Boards Hub & Dynamic Templates:**
+1. **Boards Hub, One-Click Create, Rename & Dynamic Templates:**
    - Sign up on `/signup` → creates a user and opens `/dashboard`.
+   - Click **+ New Blank Board** → opens a new board immediately with a default name like `Untitled - Dec 22, 2026 06:39 AM` and auto-selects the top title for typing.
+   - Type a new name and press **Enter** (or click outside) to save; clear it and press **Enter** to fall back to `Untitled - <date time>`. Press **Esc** to cancel.
+   - Go back to `/dashboard` → click **Rename** on a board you own to rename it from the card popup (leaving it blank also defaults to `Untitled - <date time>`).
+   - Confirm non-owners cannot rename (`read-only` input on board, no Rename button on dashboard, `403` from `PATCH /api/boards/:boardId`).
    - Click a template card → clones starter sticky notes inside a MySQL transaction and opens `/board/<id>`.
    - Test hiding a template without restarting:
      ```sql
@@ -116,7 +120,7 @@ Then re-run the `templates` and `share_links` sections of `sql/schema.sql` (they
 1. On your computer, check `git status` (confirm `.env` is **not** listed), then commit and push:
    ```bash
    git add .
-   git commit -m "Release 2: sharing, invite links, eval hook, anti-flash, docs"
+   git commit -m "Release 2.1: one-click board create and rename (board + dashboard)"
    git push
    ```
 2. In your alwaysdata SSH terminal (`~/www/acio-hackathon-mirro`):

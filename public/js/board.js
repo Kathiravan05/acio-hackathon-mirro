@@ -11,7 +11,7 @@ const MIN_NOTE_H = 110;
 
 const canvas = document.getElementById('canvas');
 const viewport = document.getElementById('viewport');
-const boardTitleEl = document.getElementById('boardTitle');
+const boardTitleInput = document.getElementById('boardTitleInput');
 const roleBadgeEl = document.getElementById('roleBadge');
 const addStickyBtn = document.getElementById('addStickyBtn');
 const undoBtn = document.getElementById('undoBtn');
@@ -25,9 +25,17 @@ const zoomFitBtn = document.getElementById('zoomFitBtn');
 const toastEl = document.getElementById('toast');
 
 let canEdit = false;
+let isOwner = false;
+let savingTitle = false;
 let currentBoardName = 'Board';
 let objectsState = [];
 let toastTimer = null;
+
+function formatUntitledBoardName(date = new Date()) {
+  const d = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const t = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  return `Untitled - ${d} ${t}`;
+}
 
 // Camera state for infinite drag-to-pan + zoom
 let panX = 0;
@@ -563,6 +571,49 @@ logoutBtn.addEventListener('click', async () => {
   }
 });
 
+async function saveBoardTitle() {
+  if (!isOwner || savingTitle) return;
+  const typed = boardTitleInput.value.trim();
+  const nextName = typed
+    || (currentBoardName.startsWith('Untitled') ? currentBoardName : formatUntitledBoardName());
+
+  if (nextName === currentBoardName) {
+    boardTitleInput.value = currentBoardName;
+    return;
+  }
+
+  savingTitle = true;
+  try {
+    const res = await api(`/api/boards/${encodeURIComponent(boardId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name: nextName }),
+    });
+    currentBoardName = res.board?.name || nextName;
+    boardTitleInput.value = currentBoardName;
+    document.title = `${currentBoardName} — Mirro`;
+    showToast('Board renamed.');
+  } catch (err) {
+    boardTitleInput.value = currentBoardName;
+    showToast(err.message || 'Could not rename board');
+  } finally {
+    savingTitle = false;
+  }
+}
+
+boardTitleInput.addEventListener('blur', () => {
+  saveBoardTitle();
+});
+
+boardTitleInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    boardTitleInput.blur();
+  } else if (e.key === 'Escape') {
+    boardTitleInput.value = currentBoardName;
+    boardTitleInput.blur();
+  }
+});
+
 async function init() {
   if (!getToken()) {
     window.location.href = '/login';
@@ -577,9 +628,12 @@ async function init() {
     }
 
     currentBoardName = board.name;
-    boardTitleEl.textContent = board.name;
+    boardTitleInput.value = board.name;
     document.title = `${board.name} — Mirro`;
     roleBadgeEl.textContent = board.role;
+    isOwner = board.role === 'owner';
+    boardTitleInput.readOnly = !isOwner;
+    boardTitleInput.title = isOwner ? 'Click to rename board' : 'Only the owner can rename this board';
     document.body.classList.remove('auth-pending');
     canEdit = board.role === 'owner' || board.role === 'editor';
     addStickyBtn.style.display = canEdit ? '' : 'none';
@@ -589,6 +643,13 @@ async function init() {
 
     await refreshBoard();
     fitToContent();
+
+    const params = new URLSearchParams(window.location.search);
+    if (isOwner && params.get('new') === '1') {
+      window.history.replaceState({}, '', window.location.pathname);
+      boardTitleInput.focus();
+      boardTitleInput.select();
+    }
   } catch (err) {
     if (err.status === 401) {
       clearToken();

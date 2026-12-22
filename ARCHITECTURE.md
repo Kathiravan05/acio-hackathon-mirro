@@ -1,6 +1,6 @@
-# Mirro — Architecture (Release 2)
+# Mirro — Architecture (Release 2.1)
 
-This document describes **Release 2** in `acio-hackathon-mirro/`: a lightweight collaborative whiteboard built with **plain HTML + CSS + JavaScript**, **Node.js (Express 5)**, and **MySQL / MariaDB**.
+This document describes **Release 2.1** in `acio-hackathon-mirro/`: a lightweight collaborative whiteboard built with **plain HTML + CSS + JavaScript**, **Node.js (Express 5)**, and **MySQL / MariaDB**.
 
 ---
 
@@ -48,7 +48,7 @@ flowchart LR
 | --- | --- | --- |
 | **Presentation** | Clean HTML views, shared CSS, `auth-pending` anti-flash guard | `public/*.html`, `public/css/*.css` |
 | **Client Helpers** | Unified Bearer API client, confirm modal, Undo/Redo stack, Share modal | `public/js/api.js`, `confirm.js`, `undo.js`, `share.js` |
-| **Page Controllers** | Boards Hub (templates, create, filter, delete) & Board Canvas (infinite drag-to-pan, zoom, drag/resize/edit/color notes) | `public/js/dashboard.js`, `board.js` |
+| **Page Controllers** | Boards Hub (templates, one-click create, filter, rename, delete) & Board Canvas (inline rename, infinite drag-to-pan, zoom, drag/resize/edit/color notes) | `public/js/dashboard.js`, `board.js` |
 | **API & Routing** | Clean page URLs, REST CRUD, sharing/invite routes, env-gated eval hook | `server/server.js` |
 | **Auth & RBAC** | `scrypt` password hashing, SHA-256 session tokens, per-board role checks | `server/auth.js` |
 | **Persistence** | Pooled MySQL connections (`connectionLimit: 5`), MariaDB/MySQL JSON helper | `server/db.js`, `sql/schema.sql` |
@@ -249,7 +249,8 @@ flowchart TD
 | `GET` | `/api/auth/me` | Authenticated | Current user + boards (`role`, `objectCount`) |
 | `GET` | `/api/templates` | Authenticated | Active MySQL templates (`is_active = 1`) |
 | `GET` | `/api/boards` | Authenticated | List accessible boards |
-| `POST` | `/api/boards` | Authenticated | Create blank board or clone MySQL template |
+| `POST` | `/api/boards` | Authenticated | Create blank board (defaults to `Untitled - <date time>`) or clone MySQL template |
+| `PATCH` | `/api/boards/:boardId` | `owner` | Rename board (empty name falls back to `Untitled - <date time>`) |
 | `DELETE` | `/api/boards/:boardId` | `owner` | Delete board, members, share links, and objects |
 | `GET` | `/api/boards/:boardId/objects` | `viewer` | Fetch all objects for a board |
 | `POST` | `/api/boards/:boardId/objects` | `editor` | Create object (bounds clamped server-side) |
@@ -270,7 +271,7 @@ flowchart TD
 
 | Decision | Why | Trade-off |
 | --- | --- | --- |
-| **Express clean routes** | Single process hides `.html`, Slightly more route boilerplate in `server.js` |
+| **Express clean routes** | Single process hides `.html`| Slightly more route boilerplate in `server.js` |
 | **`sessionStorage` + anti-flash guard** | Lets you test different users/roles in separate tabs simultaneously | Closing a tab clears that tab's login |
 | **`expires_at` as Unix `BIGINT` ms** | Avoids MySQL/Node timezone mismatches | Less human-readable in phpMyAdmin than `DATETIME` |
 | **Templates in MySQL (`is_active`)** | Add, edit, or hide templates live with SQL — no redeploy needed | One extra query on dashboard load |
@@ -296,8 +297,9 @@ flowchart TD
 
 ## 7. Release Status & Roadmap
 
-- **Release 1.0 (Done):** Auth, MySQL schema, basic board & sticky-note CRUD (add, drag, delete).
+- **Release 1.0 (Done):** Auth, MySQL schema, basic White Board with Sticky-note CRUD (add, drag, delete).
 - **Release 1.1 (Done):** Boards Hub, dynamic MySQL templates, editable/colored/resizable sticky notes, infinite drag-to-pan & zoom (`−`/`100%`/`+`/`Fit`, `Ctrl+Wheel`), delete confirmation, Undo/Redo, anti-flash redirect guard.
 - **Release 2.0 (Done):** `share_links` table, Share/Invite modal, `/share/:token` join flow, server-side RBAC enforcement, env-gated `POST /api/eval/session`.
+- **Release 2.1 (Done):** Added rename feature for board, local `Untitled - <date time>` default, owner-only `PATCH /api/boards/:boardId`, inline board top-bar rename (`Enter`/blur save, `Esc` cancel), and dashboard **Rename** modal.
 - **Release 3.0 (Next):** Realtime multi-user sync (`ws` + `yjs`), live cursors/names, IndexedDB offline edit merge, snapshot + WAL compaction, version history restore, Canvas 2D renderer for 2,000+ objects.
 - **Release 4.0 (Planned):** Comments & `@mentions` notifications, async AI facilitator (cluster, text-to-diagram, summary with collaborative undo), PNG/SVG/PDF export.

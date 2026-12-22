@@ -28,14 +28,36 @@ body.board-page {
   min-width: 0;
 }
 
-.board-title {
-  margin: 0 0 0 6px;
+.board-title-input {
+  margin: 0 0 0 4px;
+  padding: 5px 8px;
   font-size: 16px;
   font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
+  font-family: inherit;
+  color: #0f172a;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  width: 240px;
+  max-width: 34vw;
+  min-width: 120px;
   text-overflow: ellipsis;
-  max-width: 260px;
+}
+
+.board-title-input:not([readonly]):hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.board-title-input:not([readonly]):focus {
+  outline: none;
+  border-color: #2563eb;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.board-title-input[readonly] {
+  cursor: default;
 }
 
 .role-badge {

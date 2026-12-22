@@ -16,7 +16,15 @@
   <header class="board-topbar">
     <div class="topbar-left">
       <a href="/dashboard" class="btn-tool">← Back to Boards</a>
-      <h1 id="boardTitle" class="board-title">Loading board...</h1>
+      <input
+        type="text"
+        id="boardTitleInput"
+        class="board-title-input"
+        value="Loading board..."
+        maxlength="120"
+        aria-label="Board name"
+        readonly
+      />
       <span id="roleBadge" class="role-badge"></span>
     </div>
 

@@ -3,8 +3,6 @@
 
 const userNameEl = document.getElementById('userName');
 const logoutBtn = document.getElementById('logoutBtn');
-const createBoardForm = document.getElementById('createBoardForm');
-const boardNameInput = document.getElementById('boardNameInput');
 const createBoardBtn = document.getElementById('createBoardBtn');
 const templatesGrid = document.getElementById('templatesGrid');
 const boardsGrid = document.getElementById('boardsGrid');
@@ -23,18 +21,94 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
 }
 
-async function createBoard(name, templateId = null) {
+function formatUntitledBoardName(date = new Date()) {
+  const d = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const t = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  return `Untitled - ${d} ${t}`;
+}
+
+function renameDialog(currentName) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'confirm-overlay';
+
+    const card = document.createElement('form');
+    card.className = 'confirm-card';
+
+    const title = document.createElement('h3');
+    title.className = 'confirm-title';
+    title.textContent = 'Rename board';
+
+    const hint = document.createElement('p');
+    hint.className = 'confirm-message';
+    hint.style.marginBottom = '12px';
+    hint.textContent = 'Leave blank to use "Untitled" with the current date and time.';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'form-input';
+    input.maxLength = 120;
+    input.value = currentName || '';
+    input.placeholder = 'Board name...';
+    input.setAttribute('aria-label', 'Board name');
+    input.style.marginBottom = '18px';
+
+    const actions = document.createElement('div');
+    actions.className = 'confirm-actions';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn-outline';
+    cancelBtn.textContent = 'Cancel';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'submit';
+    saveBtn.className = 'btn-primary';
+    saveBtn.textContent = 'Save Name';
+
+    actions.append(cancelBtn, saveBtn);
+    card.append(title, hint, input, actions);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+
+    const close = (value) => {
+      document.removeEventListener('keydown', onKeyDown);
+      overlay.remove();
+      resolve(value);
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') close(null);
+    };
+
+    cancelBtn.addEventListener('click', () => close(null));
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) close(null);
+    });
+    card.addEventListener('submit', (e) => {
+      e.preventDefault();
+      close(input.value.trim() || formatUntitledBoardName());
+    });
+    document.addEventListener('keydown', onKeyDown);
+
+    input.focus();
+    input.select();
+  });
+}
+
+async function createBoard(name, templateId = null, isNewBlank = false) {
   if (creating) return;
   creating = true;
   createBoardBtn.disabled = true;
   try {
-    const payload = { name: (name || '').trim() };
+    const payload = { name: (name || '').trim() || formatUntitledBoardName() };
     if (templateId) payload.templateId = templateId;
     const res = await api('/api/boards', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    window.location.href = `/board/${encodeURIComponent(res.board.id)}`;
+    const suffix = isNewBlank ? '?new=1' : '';
+    window.location.href = `/board/${encodeURIComponent(res.board.id)}${suffix}`;
   } catch (err) {
     showToast(err.message || 'Could not create board');
     creating = false;
@@ -78,8 +152,7 @@ function renderTemplates(templates) {
 
     btn.append(top, link);
     btn.addEventListener('click', () => {
-      const customName = boardNameInput.value.trim() || tpl.name;
-      createBoard(customName, tpl.id);
+      createBoard(tpl.name, tpl.id, false);
     });
 
     templatesGrid.appendChild(btn);
@@ -131,6 +204,29 @@ function renderBoards() {
     actions.className = 'card-actions';
 
     if (board.role === 'owner') {
+      const renameBtn = document.createElement('button');
+      renameBtn.type = 'button';
+      renameBtn.className = 'btn-ghost';
+      renameBtn.textContent = 'Rename';
+      renameBtn.addEventListener('click', async () => {
+        const nextName = await renameDialog(board.name);
+        if (!nextName || nextName === board.name) return;
+
+        try {
+          const res = await api(`/api/boards/${encodeURIComponent(board.id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ name: nextName }),
+          });
+          board.name = res.board?.name || nextName;
+          board.updatedAt = new Date().toISOString();
+          renderBoards();
+          showToast('Board renamed.');
+        } catch (err) {
+          showToast(err.message || 'Could not rename board');
+        }
+      });
+      actions.appendChild(renameBtn);
+
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'btn-danger-ghost';
@@ -168,9 +264,8 @@ function renderBoards() {
   }
 }
 
-createBoardForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  createBoard(boardNameInput.value.trim() || 'Untitled Board');
+createBoardBtn.addEventListener('click', () => {
+  createBoard(formatUntitledBoardName(), null, true);
 });
 
 searchInput.addEventListener('input', renderBoards);
