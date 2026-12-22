@@ -1,24 +1,36 @@
-// Shared helper so every page calls Node.js APIs consistently
-export function getToken() {
-  return sessionStorage.getItem('mirro_token');
-}
-export function setToken(token) {
-  sessionStorage.setItem('mirro_token', token);
-}
-export function clearToken() {
-  sessionStorage.removeItem('mirro_token');
-  sessionStorage.removeItem('mirro_board_id');
+// Browser-only API helper loaded by every HTML page.
+// Single source of truth for sessionStorage token and Authorization: Bearer header.
+
+const TOKEN_KEY = 'mirro_token';
+
+function getToken() {
+  return sessionStorage.getItem(TOKEN_KEY);
 }
 
-// WHY attach Authorization: Bearer?
-// Node.js reads this header in requireAuth() to verify who you are.
-export async function api(path, options = {}) {
-  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+function setToken(token) {
+  sessionStorage.setItem(TOKEN_KEY, token);
+}
+
+function clearToken() {
+  sessionStorage.removeItem(TOKEN_KEY);
+}
+
+async function api(url, options = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  };
   const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
 
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(url, { ...options, headers });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }

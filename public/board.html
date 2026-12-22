@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mirro — Board</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/board.css" />
+</head>
+<body class="board-page">
+  <header class="board-topbar">
+    <div class="topbar-left">
+      <a href="/dashboard" class="btn-tool">← Back to Boards</a>
+      <h1 id="boardTitle" class="board-title">Loading board...</h1>
+      <span id="roleBadge" class="role-badge"></span>
+    </div>
+
+    <div class="topbar-right">
+      <button type="button" id="undoBtn" class="btn-tool" title="Undo (Ctrl+Z)" disabled>↩ Undo</button>
+      <button type="button" id="redoBtn" class="btn-tool" title="Redo (Ctrl+Y)" disabled>↪ Redo</button>
+      <button type="button" id="addStickyBtn" class="btn-tool btn-primary">+ Add Sticky</button>
+      <button type="button" id="logoutBtn" class="btn-tool">Sign Out</button>
+    </div>
+  </header>
+
+  <main id="viewport" class="board-viewport">
+    <div id="canvas" class="board-canvas"></div>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/confirm.js"></script>
+  <script src="/js/undo.js"></script>
+  <script src="/js/board.js"></script>
+</body>
+</html>

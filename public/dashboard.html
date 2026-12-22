@@ -1,267 +1,66 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Dashboard — Mirro</title>
-    <link rel="stylesheet" href="css/style.css" />
-  </head>
-  <body>
-    <header class="topbar">
-      <div>
-        <span class="brand">Mirro</span>
-        <span id="boardTitle" class="meta"> · Loading...</span>
-      </div>
-      <div class="actions">
-        <span id="userLabel" class="meta"></span>
-        <button id="addStickyBtn" class="btn btn-primary">+ Add Sticky</button>
-        <button id="logoutBtn" class="btn btn-secondary">Log Out</button>
-      </div>
-    </header>
-
-    <main id="canvas" class="board-canvas">
-      <div id="emptyHint" class="empty-hint">
-        Your board is empty.<br />Click <strong>+ Add Sticky</strong> to create and save your first note.
-      </div>
-    </main>
-
-    <!-- Shared popup used for BOTH creating and editing a sticky note -->
-    <div id="stickyModal" class="modal-backdrop">
-      <form id="stickyForm" class="modal">
-        <h2 id="modalTitle">New Sticky Note</h2>
-        <textarea id="stickyText" rows="4" required placeholder="Write your idea here..."></textarea>
-        <div id="colorRow" class="color-row"></div>
-        <div class="modal-actions">
-          <button type="button" id="cancelBtn" class="btn btn-secondary">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Note</button>
-        </div>
-      </form>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mirro — Your Boards</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/dashboard.css" />
+</head>
+<body>
+  <header class="hub-topbar">
+    <div class="hub-brand">Mirro</div>
+    <div class="hub-user">
+      <span id="userName" class="hub-user-name"></span>
+      <button type="button" id="logoutBtn" class="btn-outline">Sign Out</button>
     </div>
+  </header>
 
-    <script type="module">
-      import { api, clearToken, getToken } from '/js/api.js';
+  <main class="hub-main">
+    <section class="hub-hero">
+      <div>
+        <h1 class="hub-title">Your Boards</h1>
+        <p class="hub-subtitle">Create a blank canvas or start from a template stored in MySQL.</p>
+      </div>
+      <form id="createBoardForm" class="create-form">
+        <input
+          type="text"
+          id="boardNameInput"
+          class="form-input"
+          placeholder="New board title..."
+          maxlength="120"
+        />
+        <button type="submit" id="createBoardBtn" class="btn-primary">+ New Blank Board</button>
+      </form>
+    </section>
 
-      if (!getToken()) window.location.href = '/login';
+    <section class="hub-section">
+      <h2 class="section-title">Start from a Template</h2>
+      <div id="templatesGrid" class="hub-grid">
+        <div class="hub-empty">Loading templates...</div>
+      </div>
+    </section>
 
-      const COLORS = ['#FEF08A', '#BBF7D0', '#BFDBFE', '#FDE68A', '#FECACA', '#E9D5FF'];
-      const canvas = document.getElementById('canvas');
-      const emptyHint = document.getElementById('emptyHint');
-      const modal = document.getElementById('stickyModal');
-      const modalTitle = document.getElementById('modalTitle');
-      const stickyText = document.getElementById('stickyText');
-      const colorRow = document.getElementById('colorRow');
-      const addStickyBtn = document.getElementById('addStickyBtn');
+    <section class="hub-section">
+      <div class="section-header">
+        <h2 class="section-title">My Boards (<span id="boardCount">0</span>)</h2>
+        <input
+          type="search"
+          id="searchInput"
+          class="form-input hub-search"
+          placeholder="Filter boards..."
+        />
+      </div>
+      <div id="boardsGrid" class="hub-grid">
+        <div class="hub-empty">Loading boards...</div>
+      </div>
+    </section>
+  </main>
 
-      let boardId = sessionStorage.getItem('mirro_board_id');
-      let canEdit = false;          // True only for 'owner' or 'editor'
-      let editingObj = null;        // null = creating new note; object = editing existing note
-      let selectedColor = COLORS[0];
-      let noteCount = 0;
+  <div id="toast" class="toast"></div>
 
-      // Build clickable color swatches inside the modal
-      function renderColorPicker() {
-        colorRow.replaceChildren();
-        COLORS.forEach((hex) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = `color-dot${selectedColor === hex ? ' active' : ''}`;
-          btn.style.background = hex;
-          btn.addEventListener('click', () => {
-            selectedColor = hex;
-            renderColorPicker();
-          });
-          colorRow.appendChild(btn);
-        });
-      }
-
-      function openModal(existingObj = null) {
-        editingObj = existingObj;
-        modalTitle.textContent = existingObj ? 'Edit Sticky Note' : 'New Sticky Note';
-        stickyText.value = existingObj ? existingObj.text : '';
-        selectedColor = existingObj?.color || COLORS[0];
-        renderColorPicker();
-        modal.style.display = 'flex';
-        stickyText.focus();
-      }
-
-      function closeModal() {
-        modal.style.display = 'none';
-        editingObj = null;
-      }
-
-      // Attaches smooth Pointer Events drag-and-drop to a sticky element
-      // WHY save on pointerup instead of pointermove?
-      // Sending PATCH only when you drop saves tons of MySQL requests and keeps dragging silky smooth!
-      function enableDrag(card, bodyEl, obj) {
-        let startX = 0;
-        let startY = 0;
-        let origLeft = 0;
-        let origTop = 0;
-        let moved = false;
-
-        card.addEventListener('pointerdown', (e) => {
-          // Don't start dragging when clicking Edit or Delete buttons
-          if (!canEdit || e.target.closest('button')) return;
-          moved = false;
-          startX = e.clientX;
-          startY = e.clientY;
-          origLeft = obj.x;
-          origTop = obj.y;
-          card.classList.add('dragging');
-          card.setPointerCapture(e.pointerId);
-        });
-
-        card.addEventListener('pointermove', (e) => {
-          if (!card.classList.contains('dragging')) return;
-          const dx = e.clientX - startX;
-          const dy = e.clientY - startY;
-          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
-          // Prevent dragging off the top-left edge
-          obj.x = Math.max(0, Math.round(origLeft + dx));
-          obj.y = Math.max(0, Math.round(origTop + dy));
-          card.style.left = `${obj.x}px`;
-          card.style.top = `${obj.y}px`;
-        });
-
-        card.addEventListener('pointerup', async (e) => {
-          if (!card.classList.contains('dragging')) return;
-          card.classList.remove('dragging');
-          if (card.hasPointerCapture(e.pointerId)) card.releasePointerCapture(e.pointerId);
-
-          if (moved) {
-            try {
-              await api(`/api/boards/${boardId}/objects/${obj.id}`, {
-                method: 'PATCH',
-                body: JSON.stringify({ x: obj.x, y: obj.y }),
-              });
-            } catch (err) {
-              alert(err.message);
-            }
-          }
-        });
-
-        // Double-click text also opens the edit modal
-        bodyEl.addEventListener('dblclick', () => {
-          if (canEdit) openModal(obj);
-        });
-      }
-
-      // Safe DOM rendering using textContent (never innerHTML for user notes!)
-      function renderSticky(obj) {
-        emptyHint.style.display = 'none';
-        const card = document.createElement('div');
-        card.className = 'sticky';
-        card.dataset.id = obj.id;
-        card.style.left = `${obj.x}px`;
-        card.style.top = `${obj.y}px`;
-        card.style.background = obj.color || '#FEF08A';
-
-        const body = document.createElement('div');
-        body.className = 'sticky-body';
-        body.textContent = obj.text;
-        card.appendChild(body);
-
-        // Keep references so editing updates this card immediately without reloading
-        obj._card = card;
-        obj._body = body;
-
-        if (canEdit) {
-          const actions = document.createElement('div');
-          actions.className = 'sticky-actions';
-
-          const editBtn = document.createElement('button');
-          editBtn.type = 'button';
-          editBtn.className = 'sticky-btn';
-          editBtn.textContent = 'Edit';
-          editBtn.addEventListener('click', () => openModal(obj));
-
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'sticky-btn danger';
-          delBtn.textContent = 'Delete';
-          delBtn.addEventListener('click', async () => {
-            try {
-              await api(`/api/boards/${boardId}/objects/${obj.id}`, { method: 'DELETE' });
-              card.remove();
-              noteCount = Math.max(0, noteCount - 1);
-              if (noteCount === 0) emptyHint.style.display = 'block';
-            } catch (err) {
-              alert(err.message);
-            }
-          });
-
-          actions.append(editBtn, delBtn);
-          card.appendChild(actions);
-          enableDrag(card, body, obj);
-        }
-
-        canvas.appendChild(card);
-        noteCount++;
-      }
-
-      // 1. Validate login, check user role, and load notes from MySQL
-      async function init() {
-        try {
-          const me = await api('/api/auth/me');
-          document.getElementById('userLabel').textContent = me.user.name;
-          if (!boardId && me.boards[0]) {
-            boardId = me.boards[0].id;
-            sessionStorage.setItem('mirro_board_id', boardId);
-          }
-          const active = me.boards.find((b) => b.id === boardId);
-          canEdit = active?.role === 'owner' || active?.role === 'editor';
-          if (!canEdit) addStickyBtn.style.display = 'none';
-          document.getElementById('boardTitle').textContent = active
-            ? ` · ${active.name} (${active.role})`
-            : '';
-
-          const res = await api(`/api/boards/${boardId}/objects`);
-          res.objects.forEach(renderSticky);
-        } catch {
-          clearToken();
-          window.location.href = '/login';
-        }
-      }
-
-      addStickyBtn.addEventListener('click', () => openModal(null));
-      document.getElementById('cancelBtn').addEventListener('click', closeModal);
-
-      // 2. Save button handles BOTH creating new notes (POST) and editing existing ones (PATCH)
-      document.getElementById('stickyForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const text = stickyText.value.trim();
-        if (!text) return;
-
-        if (editingObj) {
-          // UPDATE existing sticky in MySQL
-          await api(`/api/boards/${boardId}/objects/${editingObj.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ text, color: selectedColor }),
-          });
-          editingObj.text = text;
-          editingObj.color = selectedColor;
-          editingObj._body.textContent = text;
-          editingObj._card.style.background = selectedColor;
-        } else {
-          // CREATE new sticky in MySQL
-          const x = 40 + (noteCount % 4) * 220;
-          const y = 40 + Math.floor(noteCount / 4) * 180;
-          const res = await api(`/api/boards/${boardId}/objects`, {
-            method: 'POST',
-            body: JSON.stringify({ type: 'sticky', x, y, w: 200, h: 150, text, color: selectedColor }),
-          });
-          renderSticky({ id: res.id, x, y, text, color: selectedColor });
-        }
-        closeModal();
-      });
-
-      document.getElementById('logoutBtn').addEventListener('click', async () => {
-        await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-        clearToken();
-        window.location.href = '/login';
-      });
-
-      init();
-    </script>
-  </body>
+  <script src="/js/api.js"></script>
+  <script src="/js/confirm.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
 </html>

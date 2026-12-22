@@ -1,54 +1,81 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sign Up — Mirro</title>
-    <link rel="stylesheet" href="/css/style.css" />
-  </head>
-  <body class="auth-page">
-    <form id="signupForm" class="auth-card">
-      <h1>Create your account</h1>
-      <p class="sub">Get an empty whiteboard ready for your notes.</p>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mirro — Create Account</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body class="auth-page">
+  <main class="auth-card">
+    <div class="auth-brand">Mirro</div>
+    <h1 class="auth-title">Create your account</h1>
+    <p class="auth-subtitle">Start creating collaborative boards in seconds.</p>
 
-      <label for="name">Full Name</label>
-      <input id="name" type="text" required placeholder="Maya Patel" />
+    <form id="signupForm" class="auth-form">
+      <div id="errorBox" class="auth-error" role="alert"></div>
 
-      <label for="email">Email</label>
-      <input id="email" type="email" required placeholder="you@example.com" />
+      <div class="field-group">
+        <label class="field-label" for="name">Full Name</label>
+        <input id="name" type="text" class="form-input" placeholder="Your name" required maxlength="120" />
+      </div>
 
-      <label for="password">Password</label>
-      <input id="password" type="password" required minlength="6" placeholder="At least 6 characters" />
+      <div class="field-group">
+        <label class="field-label" for="email">Email</label>
+        <input id="email" type="email" class="form-input" placeholder="you@example.com" required />
+      </div>
 
-      <div id="errorBox" class="error"></div>
-      <button type="submit" class="btn btn-primary btn-full">Create Account</button>
-      <div class="switch-link">Already have an account? <a href="/login">Sign in</a></div>
+      <div class="field-group">
+        <label class="field-label" for="password">Password</label>
+        <input id="password" type="password" class="form-input" placeholder="At least 6 characters" minlength="6" required />
+      </div>
+
+      <button type="submit" id="submitBtn" class="btn-primary auth-submit">Create Account</button>
     </form>
 
-    <script type="module">
-      import { api, setToken } from '/js/api.js';
+    <p class="auth-footer">
+      Already have an account? <a href="/login">Sign in</a>
+    </p>
+  </main>
 
-      document.getElementById('signupForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const errBox = document.getElementById('errorBox');
-        errBox.style.display = 'none';
-        try {
-          const name = document.getElementById('name').value.trim();
-          const email = document.getElementById('email').value.trim();
-          const password = document.getElementById('password').value;
-          // Creates user + empty board + 'owner' role in MySQL
-          const res = await api('/api/auth/register', {
-            method: 'POST',
-            body: JSON.stringify({ name, email, password }),
-          });
-          setToken(res.token);
-          sessionStorage.setItem('mirro_board_id', res.defaultBoardId);
-          window.location.href = '/dashboard';
-        } catch (err) {
-          errBox.textContent = err.message;
-          errBox.style.display = 'block';
-        }
-      });
-    </script>
-  </body>
+  <script src="/js/api.js"></script>
+  <script>
+    if (getToken()) {
+      window.location.href = '/dashboard';
+    }
+
+    const form = document.getElementById('signupForm');
+    const nameInput = document.getElementById('name');
+    const emailInput = document.getElementById('email');
+    const passwordInput = document.getElementById('password');
+    const errorBox = document.getElementById('errorBox');
+    const submitBtn = document.getElementById('submitBtn');
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.classList.add('show');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorBox.classList.remove('show');
+      submitBtn.disabled = true;
+      try {
+        const res = await api('/api/auth/register', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: nameInput.value.trim(),
+            email: emailInput.value.trim(),
+            password: passwordInput.value,
+          }),
+        });
+        setToken(res.token);
+        window.location.href = '/dashboard';
+      } catch (err) {
+        showError(err.message || 'Sign up failed');
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
 </html>

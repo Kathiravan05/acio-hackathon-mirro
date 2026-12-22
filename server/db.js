@@ -1,18 +1,24 @@
-// Loads variables from your hidden .env file into process.env
 import 'dotenv/config';
-// mysql2/promise lets us use clean async/await with MySQL queries
-
 import mysql from 'mysql2/promise';
 
-// WHY a pool instead of one connection?
-// A pool reuses open DB connections instead of reopening them on every request.
-// connectionLimit: 5 keeps memory usage low so it runs smoothly on 2 GB RAM systems.
+// Connection pool kept small (5 connections) to stay light on 2 GB / 256 MB RAM hosts
 export const pool = mysql.createPool({
-  host: process.env.DB_HOST || '127.0.0.1',
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'mirro',
-  waitForConnections: true, // Wait in line instead of crashing if all 5 are busy
+  waitForConnections: true,
   connectionLimit: 5,
   queueLimit: 0,
+  charset: 'utf8mb4',
 });
+
+export async function verifyDatabaseConnection() {
+  const conn = await pool.getConnection();
+  try {
+    await conn.ping();
+  } finally {
+    conn.release();
+  }
+}

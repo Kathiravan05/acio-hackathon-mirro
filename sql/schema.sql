@@ -1,54 +1,100 @@
+-- Mirro MySQL Schema (Compatible with MySQL 8+ and MariaDB on alwaysdata)
+-- Every column here matches server/auth.js and server/server.js exactly.
+
 CREATE TABLE IF NOT EXISTS users (
-  id            VARCHAR(64) PRIMARY KEY,
-  name          VARCHAR(80) NOT NULL,
-  email         VARCHAR(160) NOT NULL UNIQUE,
+  id VARCHAR(64) PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  color VARCHAR(20) NOT NULL DEFAULT '#2563EB',
   password_hash VARCHAR(255) NOT NULL,
-  color         VARCHAR(20) NOT NULL DEFAULT '#2563EB',
-  created_at    BIGINT NOT NULL
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- expires_at stores Unix timestamp in milliseconds (Date.now() + ...) to match server/auth.js
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash VARCHAR(64) PRIMARY KEY,
-  user_id    VARCHAR(64) NOT NULL,
-  created_at BIGINT NOT NULL,
+  user_id VARCHAR(64) NOT NULL,
   expires_at BIGINT NOT NULL,
-  INDEX idx_sessions_user (user_id),
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS boards (
-  id         VARCHAR(64) PRIMARY KEY,
-  name       VARCHAR(100) NOT NULL,
-  owner_id   VARCHAR(64) NOT NULL,
-  created_at BIGINT NOT NULL,
-  updated_at BIGINT NOT NULL,
-  INDEX idx_boards_owner (owner_id),
-  FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+  id VARCHAR(64) PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  owner_id VARCHAR(64) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_boards_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS board_members (
   board_id VARCHAR(64) NOT NULL,
-  user_id  VARCHAR(64) NOT NULL,
-  role     ENUM('owner', 'editor', 'commenter', 'viewer') NOT NULL,
-  added_at BIGINT NOT NULL,
+  user_id VARCHAR(64) NOT NULL,
+  role ENUM('owner', 'editor', 'commenter', 'viewer') NOT NULL DEFAULT 'viewer',
   PRIMARY KEY (board_id, user_id),
-  FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,
-  FOREIGN KEY (user_id)  REFERENCES users(id)  ON DELETE CASCADE
+  CONSTRAINT fk_members_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,
+  CONSTRAINT fk_members_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS board_objects (
-  id         VARCHAR(64) PRIMARY KEY,
-  board_id   VARCHAR(64) NOT NULL,
-  type       ENUM('sticky', 'rect', 'ellipse', 'text', 'connector', 'frame') NOT NULL,
-  x          DOUBLE NOT NULL DEFAULT 100,
-  y          DOUBLE NOT NULL DEFAULT 100,
-  w          DOUBLE NOT NULL DEFAULT 180,
-  h          DOUBLE NOT NULL DEFAULT 140,
-  text       TEXT NOT NULL,
-  color      VARCHAR(20) NOT NULL DEFAULT '#FEF08A',
-  z_index    INT NOT NULL DEFAULT 10,
-  author_id  VARCHAR(64) NULL,
-  updated_at BIGINT NOT NULL,
-  INDEX idx_objects_board (board_id),
-  FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
+  id VARCHAR(64) PRIMARY KEY,
+  board_id VARCHAR(64) NOT NULL,
+  type VARCHAR(24) NOT NULL DEFAULT 'sticky',
+  x INT NOT NULL DEFAULT 80,
+  y INT NOT NULL DEFAULT 80,
+  w INT NOT NULL DEFAULT 220,
+  h INT NOT NULL DEFAULT 180,
+  text TEXT NOT NULL,
+  color VARCHAR(32) NOT NULL DEFAULT '#FEF08A',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_objects_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
 );
+
+-- Dynamic templates stored in MySQL so you can add/hide templates without redeploying
+CREATE TABLE IF NOT EXISTS templates (
+  id VARCHAR(64) PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  description VARCHAR(255) NOT NULL DEFAULT '',
+  category VARCHAR(80) NOT NULL DEFAULT 'General',
+  objects_json JSON NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Seed sample templates (safe to re-run because of INSERT IGNORE)
+INSERT IGNORE INTO templates (id, name, description, category, objects_json, is_active, sort_order)
+VALUES
+  (
+    'sprint-retro',
+    'Sprint Retrospective',
+    'Capture what went well, what needs improvement, and clear action items.',
+    'Agile',
+    '[{"type":"sticky","x":80,"y":80,"w":240,"h":190,"text":"Went Well\\n- Shipped auth cleanly","color":"#BBF7D0"},{"type":"sticky","x":360,"y":80,"w":240,"h":190,"text":"Needs Improvement\\n- Faster QA feedback","color":"#FED7AA"},{"type":"sticky","x":640,"y":80,"w":240,"h":190,"text":"Action Items\\n- Add automated smoke test","color":"#BFDBFE"}]',
+    1,
+    1
+  ),
+  (
+    'user-journey',
+    'User Journey Map',
+    'Walk through discovery, onboarding, core usage, and retention steps.',
+    'Product',
+    '[{"type":"sticky","x":80,"y":80,"w":220,"h":180,"text":"1. Discover\\nLands on home page","color":"#FEF08A"},{"type":"sticky","x":340,"y":80,"w":220,"h":180,"text":"2. Sign Up\\nCreates first account","color":"#BFDBFE"},{"type":"sticky","x":600,"y":80,"w":220,"h":180,"text":"3. First Board\\nAdds sticky notes","color":"#BBF7D0"},{"type":"sticky","x":860,"y":80,"w":220,"h":180,"text":"4. Collaborate\\nInvites teammates","color":"#FBCFE8"}]',
+    1,
+    2
+  ),
+  (
+    'system-design',
+    'System Design Starter',
+    'Sketch client, API gateway, database, and caching blocks for architecture reviews.',
+    'Engineering',
+    '[{"type":"sticky","x":80,"y":120,"w":220,"h":160,"text":"Browser Client\\nHTML / CSS / JS","color":"#BFDBFE"},{"type":"sticky","x":360,"y":120,"w":220,"h":160,"text":"Express API\\nAuth + RBAC + REST","color":"#FEF08A"},{"type":"sticky","x":640,"y":120,"w":220,"h":160,"text":"MySQL Database\\nUsers, Boards, Notes","color":"#BBF7D0"},{"type":"sticky","x":360,"y":330,"w":220,"h":150,"text":"Open Questions\\n- Caching strategy?","color":"#FED7AA"}]',
+    1,
+    3
+  );
+
+-- If upgrading an OLD database missing created_at on board_objects, run manually:
+-- ALTER TABLE board_objects ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+-- ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) NOT NULL;
