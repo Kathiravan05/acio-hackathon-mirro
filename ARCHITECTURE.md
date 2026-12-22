@@ -1,6 +1,6 @@
-# Mirro — Architecture (Current Release)
+# Mirro — Architecture (Current Release 1.1)
 
-This document describes the **current release** in `acio-hackathon-mirro/`: a lightweight collaborative whiteboard built with **plain HTML + CSS + JavaScript**, **Node.js (Express 5)**, and **MySQL / MariaDB** (designed to run comfortably on **2 GB RAM** locally and **256 MB RAM** on alwaysdata.net).
+This document describes the **current release 1.1** in `acio-hackathon-mirro/`: a lightweight collaborative whiteboard built with **plain HTML + CSS + JavaScript**, **Node.js (Express 5)**, and **MySQL / MariaDB** (designed to run comfortably minimum **2 GB RAM** System).
 
 ---
 
@@ -10,11 +10,11 @@ This document describes the **current release** in `acio-hackathon-mirro/`: a li
 flowchart LR
   subgraph Client["Browser Client (public/)"]
     AuthUI["login.html / signup.html"]
-    DashUI["dashboard.html\n+ dashboard.js"]
-    BoardUI["board.html\n+ board.js"]
-    ApiJS["js/api.js\n(sessionStorage Bearer token)"]
-    ConfirmJS["js/confirm.js\n(Delete modal)"]
-    UndoJS["js/undo.js\n(50-step Undo/Redo)"]
+    DashUI["dashboard.html<br/>+ dashboard.js"]
+    BoardUI["board.html<br/>+ board.js"]
+    ApiJS["js/api.js<br/>(sessionStorage Bearer token)"]
+    ConfirmJS["js/confirm.js<br/>(Delete modal)"]
+    UndoJS["js/undo.js<br/>(50-step Undo/Redo)"]
     AuthUI --> ApiJS
     DashUI --> ApiJS
     DashUI --> ConfirmJS
@@ -24,25 +24,25 @@ flowchart LR
   end
 
   subgraph Server["Node.js / Express 5 Server (server/)"]
-    Routes["server.js\nClean HTML routes + REST API"]
-    AuthMW["auth.js\nrequireAuth + requireBoardRole\nscrypt + SHA-256 tokens"]
-    DBPool["db.js\nmysql2 Pool (limit: 5)"]
+    Routes["server.js<br/>Clean HTML routes + REST API"]
+    AuthMW["auth.js<br/>requireAuth + requireBoardRole<br/>scrypt + SHA-256 tokens"]
+    DBPool["db.js<br/>mysql2 Pool (limit: 5)"]
     Routes --> AuthMW
     AuthMW --> DBPool
     Routes --> DBPool
   end
 
   subgraph DB["MySQL 8 / MariaDB"]
-    Users[(users)]
-    Sessions[(sessions)]
-    Boards[(boards)]
-    Members[(board_members)]
-    Objects[(board_objects)]
-    Templates[(templates)]
+    Users[("users")]
+    Sessions[("sessions")]
+    Boards[("boards")]
+    Members[("board_members")]
+    Objects[("board_objects")]
+    Templates[("templates")]
   end
 
-  ApiJS -- "HTTPS / HTTP JSON\nAuthorization: Bearer <token>" --> Routes
-  DBPool -- "Parameterized SQL (?)" --> DB
+  ApiJS -->|"HTTPS / HTTP JSON<br/>Authorization: Bearer token"| Routes
+  DBPool -->|"Parameterized SQL"| DB
 ```
 
 ### Runtime Layer Summary
@@ -94,8 +94,8 @@ erDiagram
   }
 
   board_members {
-    VARCHAR_64 board_id PK,FK "-> boards.id (CASCADE)"
-    VARCHAR_64 user_id PK,FK "-> users.id (CASCADE)"
+    VARCHAR_64 board_id PK, FK "boards.id CASCADE"
+    VARCHAR_64 user_id PK, FK "users.id CASCADE"
     ENUM role "owner | editor | commenter | viewer"
   }
 
@@ -136,47 +136,47 @@ The same user can be **owner** of one board, **editor** on a teammate's board, a
 
 ```mermaid
 flowchart TD
-  Start([User submits login or signup]) --> Validate{Inputs valid?}
-  Validate -- No --> Err400[400 Bad Request]
-  Validate -- Yes --> Action{Register or Login?}
+  Start(["User submits login or signup"]) --> Validate{"Inputs valid?"}
+  Validate -->|"No"| Err400["400 Bad Request"]
+  Validate -->|"Yes"| Action{"Register or Login?"}
 
-  Action -- Register --> CheckDup{Email exists?}
-  CheckDup -- Yes --> Err409[409 Conflict]
-  CheckDup -- No --> HashNew[scrypt hash + random 16-byte salt]
-  HashNew --> InsertUser[INSERT into users]
-  InsertUser --> CreateToken
+  Action -->|"Register"| CheckDup{"Email exists?"}
+  CheckDup -->|"Yes"| Err409["409 Conflict"]
+  CheckDup -->|"No"| HashNew["scrypt hash + random 16-byte salt"]
+  HashNew --> InsertUser["INSERT into users"]
+  InsertUser --> CreateToken["makeToken: 256-bit random"]
 
-  Action -- Login --> FindUser[SELECT user by email]
-  FindUser --> Verify{scrypt + timingSafeEqual?}
-  Verify -- No --> Err401[401 Invalid credentials]
-  Verify -- Yes --> CreateToken[makeToken: 256-bit random]
+  Action -->|"Login"| FindUser["SELECT user by email"]
+  FindUser --> Verify{"scrypt + timingSafeEqual?"}
+  Verify -->|"No"| Err401["401 Invalid credentials"]
+  Verify -->|"Yes"| CreateToken
 
-  CreateToken --> HashTok[SHA-256 hashToken]
-  HashTok --> SaveSess[INSERT into sessions\nexpires_at = Date.now + 7d]
-  SaveSess --> ReturnTok[Return raw token + user JSON]
-  ReturnTok --> StoreBrowser[api.js saves token in\nsessionStorage 'mirro_token']
-  StoreBrowser --> Redirect[Redirect to /dashboard]
+  CreateToken --> HashTok["SHA-256 hashToken"]
+  HashTok --> SaveSess["INSERT into sessions<br/>expires_at = Date.now + 7d"]
+  SaveSess --> ReturnTok["Return raw token + user JSON"]
+  ReturnTok --> StoreBrowser["api.js saves token in<br/>sessionStorage mirro_token"]
+  StoreBrowser --> Redirect["Redirect to /dashboard"]
 ```
 
 ### B. Authorization (RBAC) Middleware Flow
 
 ```mermaid
 flowchart TD
-  Req([Protected API Request]) --> Bearer{Authorization:\nBearer token?}
-  Bearer -- Missing --> R401a[401 Authentication required]
-  Bearer -- Present --> Hash[Compute SHA-256 token_hash]
-  Hash --> Lookup[JOIN sessions + users]
-  Lookup --> Valid{Found AND\nexpires_at >= Date.now?}
-  Valid -- No --> R401b[401 Invalid or expired session]
-  Valid -- Yes --> AttachUser[Attach req.user + req.tokenHash]
-  AttachUser --> NeedRole{Board route?}
-  NeedRole -- No --> Handler[Run route handler]
-  NeedRole -- Yes --> CheckMem[SELECT role FROM board_members\nWHERE board_id & user_id]
-  CheckMem --> HasRole{Role exists?}
-  HasRole -- No --> R403a[403 No access]
-  HasRole -- Yes --> Rank{ROLE_RANK[role] >=\nROLE_RANK[minRole]?}
-  Rank -- No --> R403b[403 Insufficient role]
-  Rank -- Yes --> Handler
+  Req(["Protected API Request"]) --> Bearer{"Has Bearer token?"}
+  Bearer -->|"Missing"| R401a["401 Authentication required"]
+  Bearer -->|"Present"| Hash["Compute SHA-256 token_hash"]
+  Hash --> Lookup["JOIN sessions + users"]
+  Lookup --> Valid{"Found and not expired?"}
+  Valid -->|"No"| R401b["401 Invalid or expired session"]
+  Valid -->|"Yes"| AttachUser["Attach req.user and req.tokenHash"]
+  AttachUser --> NeedRole{"Board route?"}
+  NeedRole -->|"No"| Handler["Run route handler"]
+  NeedRole -->|"Yes"| CheckMem["SELECT role FROM board_members<br/>by board_id and user_id"]
+  CheckMem --> HasRole{"Role exists?"}
+  HasRole -->|"No"| R403a["403 No access"]
+  HasRole -->|"Yes"| Rank{"User rank >= required rank?"}
+  Rank -->|"No"| R403b["403 Insufficient role"]
+  Rank -->|"Yes"| Handler
 ```
 
 Role rank table: `viewer (1) < commenter (2) < editor (3) < owner (4)`.
@@ -185,23 +185,23 @@ Role rank table: `viewer (1) < commenter (2) < editor (3) < owner (4)`.
 
 ```mermaid
 flowchart TD
-  LoadDash([Open /dashboard]) --> FetchMe[GET /api/auth/me]
-  FetchMe --> RenderBoards[Render My Boards grid]
-  FetchMe --> FetchTpl[GET /api/templates\nWHERE is_active = 1]
-  FetchTpl --> RenderTpl[Render template cards]
+  LoadDash(["Open /dashboard"]) --> FetchMe["GET /api/auth/me"]
+  FetchMe --> RenderBoards["Render My Boards grid"]
+  FetchMe --> FetchTpl["GET /api/templates<br/>WHERE is_active = 1"]
+  FetchTpl --> RenderTpl["Render template cards"]
 
-  RenderTpl --> ClickTpl[User clicks template or\nNew Blank Board]
-  ClickTpl --> PostBoard[POST /api/boards\nname + optional templateId]
-  PostBoard --> BeginTx[MySQL Transaction BEGIN]
-  BeginTx --> LoadTpl{templateId set?}
-  LoadTpl -- Yes --> ParseJSON[Read objects_json\nparseJsonArray handles MariaDB]
-  LoadTpl -- No --> Blank[Empty objects array]
-  ParseJSON --> InsertBoard[INSERT into boards]
+  RenderTpl --> ClickTpl["User clicks template or<br/>New Blank Board"]
+  ClickTpl --> PostBoard["POST /api/boards<br/>name + optional templateId"]
+  PostBoard --> BeginTx["MySQL Transaction BEGIN"]
+  BeginTx --> LoadTpl{"templateId set?"}
+  LoadTpl -->|"Yes"| ParseJSON["Read objects_json<br/>parseJsonArray handles MariaDB"]
+  LoadTpl -->|"No"| Blank["Empty objects array"]
+  ParseJSON --> InsertBoard["INSERT into boards"]
   Blank --> InsertBoard
-  InsertBoard --> InsertOwner[INSERT into board_members\nrole = 'owner']
-  InsertOwner --> CloneObjs[INSERT each template object\ninto board_objects]
-  CloneObjs --> CommitTx[COMMIT]
-  CommitTx --> OpenBoard[Redirect to /board/:boardId]
+  InsertBoard --> InsertOwner["INSERT into board_members<br/>role = owner"]
+  InsertOwner --> CloneObjs["INSERT each template object<br/>into board_objects"]
+  CloneObjs --> CommitTx["COMMIT"]
+  CommitTx --> OpenBoard["Redirect to /board/:boardId"]
 ```
 
 > Adding or removing templates requires **zero code changes or redeploys** — run `INSERT INTO templates ...` or `UPDATE templates SET is_active = 0 WHERE id = '...'` directly in MySQL.
@@ -210,29 +210,29 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  Open([Open /board/:boardId]) --> CheckAuth[GET /api/auth/me]
-  CheckAuth --> Match{Board in me.boards?}
-  Match -- No --> BackDash[Redirect to /dashboard]
-  Match -- Yes --> RoleUI[Set canEdit = owner or editor]
-  RoleUI --> LoadObjs[GET /api/boards/:id/objects]
-  LoadObjs --> Draw[Render sticky notes +\nexpandBoardIfNeeded]
+  Open(["Open /board/:boardId"]) --> CheckAuth["GET /api/auth/me"]
+  CheckAuth --> Match{"Board in me.boards?"}
+  Match -->|"No"| BackDash["Redirect to /dashboard"]
+  Match -->|"Yes"| RoleUI["Set canEdit = owner or editor"]
+  RoleUI --> LoadObjs["GET /api/boards/:id/objects"]
+  LoadObjs --> Draw["Render sticky notes +<br/>expandBoardIfNeeded"]
 
-  Draw --> Act{User action}
-  Act -- Add --> PostObj[POST /objects]
-  Act -- Drag / Resize / Blur / Color --> PatchObj[PATCH /objects/:id]
-  Act -- Click Delete --> Confirm{confirmDialog\nconfirmed?}
-  Confirm -- Cancel / Esc --> NoOp[No API call]
-  Confirm -- Delete --> DelObj[DELETE /objects/:id]
+  Draw --> Act{"User action"}
+  Act -->|"Add"| PostObj["POST /objects"]
+  Act -->|"Drag / Resize / Blur / Color"| PatchObj["PATCH /objects/:id"]
+  Act -->|"Click Delete"| Confirm{"confirmDialog<br/>confirmed?"}
+  Confirm -->|"Cancel / Esc"| NoOp["No API call"]
+  Confirm -->|"Delete"| DelObj["DELETE /objects/:id"]
 
-  PostObj --> PushUndo[Push undo/redo pair\ninto 50-step stack]
+  PostObj --> PushUndo["Push undo/redo pair<br/>into 50-step stack"]
   PatchObj --> PushUndo
   DelObj --> PushUndo
 
-  PushUndo --> UndoKey{Ctrl+Z / Undo btn?}
-  UndoKey -- Yes --> RunUndo[Execute undo API call\nrefreshBoard from MySQL]
-  RunUndo --> PushRedo[Move action to redoStack]
-  PushRedo --> RedoKey{Ctrl+Y / Redo btn?}
-  RedoKey -- Yes --> RunRedo[Execute redo API call\nrefreshBoard from MySQL]
+  PushUndo --> UndoKey{"Ctrl+Z / Undo btn?"}
+  UndoKey -->|"Yes"| RunUndo["Execute undo API call<br/>refreshBoard from MySQL"]
+  RunUndo --> PushRedo["Move action to redoStack"]
+  PushRedo --> RedoKey{"Ctrl+Y / Redo btn?"}
+  RedoKey -->|"Yes"| RunRedo["Execute redo API call<br/>refreshBoard from MySQL"]
 ```
 
 ---
@@ -262,7 +262,7 @@ flowchart TD
 
 | Decision | Why | Trade-off |
 | --- | --- | --- |
-| **Express clean routes (no PHP)** | Single process hides `.html`, saves RAM on 2 GB / 256 MB hosts | Slightly more route boilerplate in `server.js` |
+| **Express clean routes** | Single process hides `.html`, saves RAM on 2 GB | Slightly more route boilerplate in `server.js` |
 | **`sessionStorage` for tokens** | Lets you open two tabs with **different users/roles** during testing | Closing a tab clears that tab's login |
 | **`expires_at` as Unix `BIGINT` ms** | Avoids MySQL/Node timezone mismatches on `NOW()` comparisons | Less human-readable in phpMyAdmin than `DATETIME` |
 | **Templates in MySQL (`is_active`)** | Add, edit, or hide templates live with SQL — no redeploy needed | Requires one DB query on dashboard load |
