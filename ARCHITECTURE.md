@@ -7,16 +7,16 @@ This document describes **Release 2** in `acio-hackathon-mirro/`: a lightweight 
 ## 1. System Architecture Diagram
 
 ```mermaid
-graph LR
+flowchart LR
   subgraph Client["Browser Client - public"]
-    AuthUI["login.html / signup.html"]
-    ShareUI["share.html - Invite Join"]
-    DashUI["dashboard.html + dashboard.js"]
-    BoardUI["board.html + board.js"]
-    ShareJS["js/share.js - Share Modal"]
-    ApiJS["js/api.js - Bearer Token"]
-    ConfirmJS["js/confirm.js - Delete Modal"]
-    UndoJS["js/undo.js - Undo and Redo"]
+    AuthUI["login and signup pages"]
+    ShareUI["share invite join page"]
+    DashUI["dashboard page and controller"]
+    BoardUI["board page and controller"]
+    ShareJS["share.js - Share Modal"]
+    ApiJS["api.js - Bearer Token"]
+    ConfirmJS["confirm.js - Delete Modal"]
+    UndoJS["undo.js - Undo and Redo"]
     AuthUI --> ApiJS
     ShareUI --> ApiJS
     DashUI --> ApiJS
@@ -36,18 +36,10 @@ graph LR
     Routes --> DBPool
   end
 
-  subgraph DB["MySQL 8 / MariaDB"]
-    Users[("users")]
-    Sessions[("sessions")]
-    Boards[("boards")]
-    Members[("board_members")]
-    Objects[("board_objects")]
-    Templates[("templates")]
-    ShareLinks[("share_links")]
-  end
+  MySQL[("MySQL 8 or MariaDB - 7 tables")]
 
-  ApiJS -->|JSON + Bearer token| Routes
-  DBPool -->|Parameterized SQL| DB
+  ApiJS -->|JSON and Bearer token| Routes
+  DBPool -->|Parameterized SQL| MySQL
 ```
 
 ### Runtime Layer Summary
@@ -74,7 +66,7 @@ erDiagram
   boards ||--o{ board_members : grants
   boards ||--o{ board_objects : contains
   boards ||--o{ share_links : shares
-  templates ||..o{ boards : clones
+  templates ||--o{ boards : clones
 
   users {
     string id PK
@@ -151,40 +143,40 @@ The same user can be **owner** of one board, **editor** on a teammate's board, a
 ### A. Authentication, Redirect Guard & Session Flow
 
 ```mermaid
-graph TD
-  Visit(["Open localhost 3000"]) --> Redir["Redirect to /login"]
-  Redir --> HasTok{"Token in sessionStorage?"}
-  HasTok -->|Yes| GoDash["Open /dashboard"]
+flowchart TD
+  Visit(["Open localhost 3000"]) --> Redir["Redirect to login page"]
+  Redir --> HasTok{"Token in sessionStorage"}
+  HasTok -->|Yes| GoDash["Open dashboard"]
   HasTok -->|No| AuthForm["Submit login or signup"]
 
-  AuthForm --> Valid{"Valid credentials?"}
-  Valid -->|No| Err["400 or 401 or 409 error"]
+  AuthForm --> Valid{"Valid credentials"}
+  Valid -->|No| Err["Return 400, 401, or 409"]
   Valid -->|Yes| MakeTok["makeToken 256-bit random"]
   MakeTok --> HashTok["SHA-256 hashToken"]
-  HashTok --> SaveSess["INSERT into sessions expires_at ms"]
+  HashTok --> SaveSess["Insert session expires_at ms"]
   SaveSess --> SaveClient["Save token in sessionStorage"]
-  SaveClient --> NextCheck{"Safe ?next= path?"}
-  NextCheck -->|Yes| GoNext["Redirect to /share/token"]
+  SaveClient --> NextCheck{"Safe next path"}
+  NextCheck -->|Yes| GoNext["Redirect to share page"]
   NextCheck -->|No| GoDash
 ```
 
 ### B. Authorization (RBAC) Middleware Flow
 
 ```mermaid
-graph TD
-  Req(["Protected API Request"]) --> Bearer{"Has Bearer token?"}
+flowchart TD
+  Req(["Protected API Request"]) --> Bearer{"Has Bearer token"}
   Bearer -->|Missing| R401a["401 Authentication required"]
   Bearer -->|Present| Hash["Compute SHA-256 token_hash"]
   Hash --> Lookup["JOIN sessions and users"]
-  Lookup --> Valid{"Found and not expired?"}
+  Lookup --> Valid{"Found and not expired"}
   Valid -->|No| R401b["401 Invalid or expired session"]
   Valid -->|Yes| AttachUser["Attach req.user and req.tokenHash"]
-  AttachUser --> NeedRole{"Board route?"}
+  AttachUser --> NeedRole{"Board route"}
   NeedRole -->|No| Handler["Run route handler"]
   NeedRole -->|Yes| CheckMem["SELECT role from board_members"]
-  CheckMem --> HasRole{"Role exists?"}
+  CheckMem --> HasRole{"Role exists"}
   HasRole -->|No| R403a["403 No access"]
-  HasRole -->|Yes| Rank{"Role rank sufficient?"}
+  HasRole -->|Yes| Rank{"Role rank sufficient"}
   Rank -->|No| R403b["403 Insufficient role"]
   Rank -->|Yes| Handler
 ```
@@ -194,29 +186,29 @@ Role rank table: `viewer (1) < commenter (2) < editor (3) < owner (4)`.
 ### C. Board Sharing & Invite Link Flow (Release 2)
 
 ```mermaid
-graph TD
-  Owner(["Owner clicks Share"]) --> OpenModal["GET /api/boards/id/access"]
+flowchart TD
+  Owner(["Owner clicks Share"]) --> OpenModal["GET board access list"]
   OpenModal --> Action{"Owner choice"}
-  Action -->|Invite email| AddMem["POST /members - owner only"]
-  Action -->|Create link| MakeLink["POST /share-links - 14 day token"]
-  Action -->|Revoke or Remove| Confirm["confirmDialog popup"]
-  Confirm -->|Confirmed| DelAccess["DELETE link or member"]
+  Action -->|Invite email| AddMem["POST members - owner only"]
+  Action -->|Create link| MakeLink["POST share-links - 14 day token"]
+  Action -->|Revoke or Remove| Confirm["Open confirmDialog popup"]
+  Confirm -->|Yes| DelAccess["DELETE link or member"]
 
-  MakeLink --> OpenUrl["Teammate opens /share/token"]
-  OpenUrl --> Preview["GET /api/share/token preview"]
-  Preview --> LoggedIn{"Signed in?"}
-  LoggedIn -->|No| SignInNext["Redirect /login?next=/share/token"]
+  MakeLink --> OpenUrl["Teammate opens share link"]
+  OpenUrl --> Preview["GET share preview"]
+  Preview --> LoggedIn{"Signed in"}
+  LoggedIn -->|No| SignInNext["Redirect to login with next param"]
   SignInNext --> OpenUrl
-  LoggedIn -->|Yes| Join["POST /api/share/token/join"]
+  LoggedIn -->|Yes| Join["POST share join"]
   Join --> Upsert["Insert or upgrade role never downgrade"]
-  Upsert --> OpenBoard["Redirect to /board/boardId"]
+  Upsert --> OpenBoard["Redirect to board page"]
 ```
 
 ### D. Env-Gated Eval Hook Flow (Release 2)
 
 ```mermaid
-graph TD
-  Grader(["POST /api/eval/session"]) --> Flag{"ENABLE_EVAL_HOOKS = true?"}
+flowchart TD
+  Grader(["POST api eval session"]) --> Flag{"ENABLE_EVAL_HOOKS is true"}
   Flag -->|No| Deny["403 Eval hooks disabled"]
   Flag -->|Yes| Tx["MySQL Transaction BEGIN"]
   Tx --> SeedUsers["Create 4 eval users and sessions"]
@@ -228,17 +220,17 @@ graph TD
 ### E. Dynamic Templates & Sticky Note Flow
 
 ```mermaid
-graph TD
-  LoadDash(["Open /dashboard"]) --> FetchTpl["GET /api/templates is_active = 1"]
-  FetchTpl --> Create["POST /api/boards with templateId"]
+flowchart TD
+  LoadDash(["Open dashboard"]) --> FetchTpl["GET active templates"]
+  FetchTpl --> Create["POST board with templateId"]
   Create --> Clone["Transaction clones objects_json"]
-  Clone --> Open(["Open /board/boardId"])
+  Clone --> Open(["Open board page"])
   Open --> Act{"Editor action"}
-  Act -->|Add| PostObj["POST /objects"]
-  Act -->|Drag Resize Edit Color| PatchObj["PATCH /objects/id"]
+  Act -->|Add| PostObj["POST object"]
+  Act -->|Drag Resize Edit Color| PatchObj["PATCH object"]
   Act -->|Delete btn| Confirm{"confirmDialog"}
-  Confirm -->|Confirm| DelObj["DELETE /objects/id"]
-  PostObj --> Undo["Push to 50-step Undo/Redo stack"]
+  Confirm -->|Yes| DelObj["DELETE object"]
+  PostObj --> Undo["Push to 50-step Undo and Redo stack"]
   PatchObj --> Undo
   DelObj --> Undo
 ```
@@ -278,7 +270,7 @@ graph TD
 
 | Decision | Why | Trade-off |
 | --- | --- | --- |
-| **Express clean routes** | Single process hides `.html` | Slightly more route boilerplate in `server.js` |
+| **Express clean routes** | Single process hides `.html`, Slightly more route boilerplate in `server.js` |
 | **`sessionStorage` + anti-flash guard** | Lets you test different users/roles in separate tabs simultaneously | Closing a tab clears that tab's login |
 | **`expires_at` as Unix `BIGINT` ms** | Avoids MySQL/Node timezone mismatches | Less human-readable in phpMyAdmin than `DATETIME` |
 | **Templates in MySQL (`is_active`)** | Add, edit, or hide templates live with SQL — no redeploy needed | One extra query on dashboard load |
