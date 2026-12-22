@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mirro — Join Board</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body class="auth-page">
+  <main class="auth-card">
+    <div class="auth-brand">Mirro</div>
+    <h1 id="shareTitle" class="auth-title">Loading invite...</h1>
+    <p id="shareSubtitle" class="auth-subtitle">Checking invite link details.</p>
+
+    <div id="errorBox" class="auth-error" role="alert"></div>
+
+    <div id="actions" style="display: none; flex-direction: column; gap: 10px; margin-top: 18px;">
+      <button type="button" id="joinBtn" class="btn-primary auth-submit">Join Board</button>
+      <a id="loginLink" href="/login" class="btn-primary auth-submit" style="display: none;">Sign In to Join</a>
+      <a href="/dashboard" class="btn-outline auth-submit">Back to Dashboard</a>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    const token = decodeURIComponent(window.location.pathname.split('/').filter(Boolean).pop() || '');
+    const shareTitle = document.getElementById('shareTitle');
+    const shareSubtitle = document.getElementById('shareSubtitle');
+    const errorBox = document.getElementById('errorBox');
+    const actions = document.getElementById('actions');
+    const joinBtn = document.getElementById('joinBtn');
+    const loginLink = document.getElementById('loginLink');
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.classList.add('show');
+    }
+
+    async function init() {
+      try {
+        const res = await fetch(`/api/share/${encodeURIComponent(token)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          shareTitle.textContent = 'Invite unavailable';
+          shareSubtitle.textContent = '';
+          showError(data.error || 'This invite link is invalid or expired.');
+          actions.style.display = 'flex';
+          joinBtn.style.display = 'none';
+          return;
+        }
+
+        shareTitle.textContent = `Join "${data.boardName}"`;
+        shareSubtitle.textContent = `You have been invited as a ${data.role}.`;
+        actions.style.display = 'flex';
+
+        if (!getToken()) {
+          joinBtn.style.display = 'none';
+          loginLink.style.display = 'inline-flex';
+          loginLink.href = `/login?next=${encodeURIComponent(`/share/${token}`)}`;
+          return;
+        }
+
+        joinBtn.addEventListener('click', async () => {
+          joinBtn.disabled = true;
+          try {
+            const joined = await api(`/api/share/${encodeURIComponent(token)}/join`, {
+              method: 'POST',
+            });
+            window.location.href = `/board/${encodeURIComponent(joined.boardId)}`;
+          } catch (err) {
+            if (err.status === 401) {
+              clearToken();
+              window.location.href = `/login?next=${encodeURIComponent(`/share/${token}`)}`;
+              return;
+            }
+            showError(err.message || 'Could not join board');
+            joinBtn.disabled = false;
+          }
+        });
+      } catch {
+        shareTitle.textContent = 'Invite unavailable';
+        shareSubtitle.textContent = '';
+        showError('Could not load invite details. Please try again.');
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

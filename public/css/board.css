@@ -48,20 +48,82 @@ body.board-page {
   border-radius: 6px;
 }
 
-/* Scrollable Auto-Expanding Board */
+/* Infinite Pan & Zoom Board (no scrollbars) */
 .board-viewport {
   flex: 1;
-  overflow: auto;
+  overflow: hidden;
   position: relative;
-  background: #f8fafc;
+  background-color: #f8fafc;
+  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+  background-size: 24px 24px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.board-viewport.panning {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .board-canvas {
-  position: relative;
-  min-width: 2400px;
-  min-height: 1600px;
-  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
-  background-size: 24px 24px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* Floating bottom-right zoom toolbar */
+.zoom-controls {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
+  cursor: default;
+}
+
+.zoom-btn,
+.zoom-label {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.zoom-label {
+  min-width: 52px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-fit {
+  border-left: 1px solid #e2e8f0;
+  border-radius: 0 7px 7px 0;
+  margin-left: 2px;
+  padding-left: 10px;
+}
+
+.zoom-btn:hover,
+.zoom-label:hover {
+  background: #f1f5f9;
+  color: #0f172a;
 }
 
 /* Sticky Notes */
@@ -153,4 +215,169 @@ body.board-page {
   touch-action: none;
   background: linear-gradient(135deg, transparent 50%, rgba(15, 23, 42, 0.35) 50%);
   border-bottom-right-radius: 6px;
+}
+
+/* Share Modal */
+.share-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 9000;
+}
+
+.share-card {
+  width: 100%;
+  max-width: 520px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.2);
+}
+
+.share-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.share-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.share-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.share-body {
+  padding: 18px 22px 22px;
+  max-height: 75vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.share-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.share-divider {
+  padding-top: 16px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.share-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.share-inline-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.share-select {
+  padding: 8px 10px;
+  font-size: 13px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+}
+
+.share-links-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.share-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.share-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.share-member-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.share-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.share-member-name {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.share-member-email {
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.share-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.share-link-preview {
+  font-size: 12px;
+  color: #64748b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.share-muted {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
 }

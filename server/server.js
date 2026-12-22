@@ -23,6 +23,8 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.static(publicDir));
 
 const ALLOWED_TYPES = new Set(['sticky', 'rect', 'ellipse', 'text', 'connector', 'frame']);
+const ALLOWED_SHARE_ROLES = new Set(['editor', 'commenter', 'viewer']);
+const ROLE_RANK = { viewer: 1, commenter: 2, editor: 3, owner: 4 };
 const USER_COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED', '#0891B2'];
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days in milliseconds
 
@@ -40,20 +42,30 @@ function parseJsonArray(val) {
   return [];
 }
 
+function clampCoord(val, fallback = 80) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(100000, Math.max(-100000, Math.round(n)));
+}
+
 const asyncHandler = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 
 // ==========================================
 // CLEAN HTML PAGE ROUTES (no .html in URL)
 // ==========================================
-app.get('/', (req, res) => res.redirect('/dashboard'));
+app.get('/', (req, res) => res.redirect('/login'));
 app.get('/login', (req, res) => res.sendFile(path.join(publicDir, 'login.html')));
 app.get('/signup', (req, res) => res.sendFile(path.join(publicDir, 'signup.html')));
 app.get('/dashboard', (req, res) => res.sendFile(path.join(publicDir, 'dashboard.html')));
 app.get('/board/:boardId', (req, res) => res.sendFile(path.join(publicDir, 'board.html')));
+app.get('/share/:token', (req, res) => res.sendFile(path.join(publicDir, 'share.html')));
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true });
+  res.json({
+    ok: true,
+    evalHooksEnabled: process.env.ENABLE_EVAL_HOOKS === 'true',
+  });
 });
 
 // ==========================================
@@ -256,8 +268,8 @@ app.post(
             objId,
             boardId,
             type,
-            Math.max(0, Math.round(Number(obj.x) || 80)),
-            Math.max(0, Math.round(Number(obj.y) || 80)),
+            clampCoord(obj.x, 80),
+            clampCoord(obj.y, 80),
             Math.min(2000, Math.max(140, Math.round(Number(obj.w) || 220))),
             Math.min(2000, Math.max(110, Math.round(Number(obj.h) || 180))),
             String(obj.text || '').slice(0, 5000),
@@ -289,6 +301,7 @@ app.delete(
     try {
       await conn.beginTransaction();
       await conn.query('DELETE FROM board_objects WHERE board_id = ?', [boardId]);
+      await conn.query('DELETE FROM share_links WHERE board_id = ?', [boardId]);
       await conn.query('DELETE FROM board_members WHERE board_id = ?', [boardId]);
       await conn.query('DELETE FROM boards WHERE id = ?', [boardId]);
       await conn.commit();
@@ -328,8 +341,8 @@ app.post(
   asyncHandler(async (req, res) => {
     const { boardId } = req.params;
     const type = ALLOWED_TYPES.has(req.body?.type) ? req.body.type : 'sticky';
-    const x = Math.max(0, Math.round(Number(req.body?.x) || 80));
-    const y = Math.max(0, Math.round(Number(req.body?.y) || 80));
+    const x = clampCoord(req.body?.x, 80);
+    const y = clampCoord(req.body?.y, 80);
     const w = Math.min(2000, Math.max(140, Math.round(Number(req.body?.w) || 220)));
     const h = Math.min(2000, Math.max(110, Math.round(Number(req.body?.h) || 180)));
     const text = String(req.body?.text || '').slice(0, 5000);
@@ -361,11 +374,11 @@ app.patch(
 
     if (req.body?.x !== undefined) {
       fields.push('x = ?');
-      values.push(Math.max(0, Math.round(Number(req.body.x) || 0)));
+      values.push(clampCoord(req.body.x, 0));
     }
     if (req.body?.y !== undefined) {
       fields.push('y = ?');
-      values.push(Math.max(0, Math.round(Number(req.body.y) || 0)));
+      values.push(clampCoord(req.body.y, 0));
     }
     if (req.body?.w !== undefined) {
       fields.push('w = ?');
@@ -424,6 +437,283 @@ app.delete(
 
     await pool.query('UPDATE boards SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', [boardId]);
     res.json({ ok: true });
+  }),
+);
+
+// ==========================================
+// SHARING, MEMBERS & INVITE LINKS (Release 2)
+// ==========================================
+async function listBoardMembers(boardId) {
+  const [members] = await pool.query(
+    `SELECT u.id AS userId, u.name, u.email, u.color, bm.role
+     FROM board_members bm
+     INNER JOIN users u ON u.id = bm.user_id
+     WHERE bm.board_id = ?
+     ORDER BY FIELD(bm.role, 'owner', 'editor', 'commenter', 'viewer'), u.name ASC`,
+    [boardId],
+  );
+  return members;
+}
+
+async function listActiveShareLinks(boardId) {
+  const [links] = await pool.query(
+    `SELECT token, role, expires_at AS expiresAt, created_at AS createdAt
+     FROM share_links
+     WHERE board_id = ? AND expires_at > ?
+     ORDER BY created_at DESC`,
+    [boardId, Date.now()],
+  );
+  return links;
+}
+
+app.get(
+  '/api/boards/:boardId/access',
+  requireAuth,
+  requireBoardRole('viewer'),
+  asyncHandler(async (req, res) => {
+    const { boardId } = req.params;
+    const members = await listBoardMembers(boardId);
+    const shareLinks = req.boardRole === 'owner' ? await listActiveShareLinks(boardId) : [];
+    res.json({ role: req.boardRole, members, shareLinks });
+  }),
+);
+
+// Owner invites or updates an existing registered user by email
+app.post(
+  '/api/boards/:boardId/members',
+  requireAuth,
+  requireBoardRole('owner'),
+  asyncHandler(async (req, res) => {
+    const { boardId } = req.params;
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const role = String(req.body?.role || 'viewer').trim().toLowerCase();
+
+    if (!email || !ALLOWED_SHARE_ROLES.has(role)) {
+      return res.status(400).json({ error: 'Valid email and role (editor, commenter, or viewer) are required.' });
+    }
+
+    const [users] = await pool.query('SELECT id FROM users WHERE email = ?', [email]);
+    if (users.length === 0) {
+      return res.status(404).json({ error: 'No registered user found with that email. Ask them to sign up or send a share link.' });
+    }
+    const targetUserId = users[0].id;
+
+    // Prevent owner from accidentally downgrading their own owner role
+    const [existing] = await pool.query(
+      'SELECT role FROM board_members WHERE board_id = ? AND user_id = ?',
+      [boardId, targetUserId],
+    );
+    if (existing[0]?.role === 'owner') {
+      return res.status(400).json({ error: 'Cannot change the board owner role.' });
+    }
+
+    await pool.query(
+      `INSERT INTO board_members (board_id, user_id, role)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE role = VALUES(role)`,
+      [boardId, targetUserId, role],
+    );
+
+    const members = await listBoardMembers(boardId);
+    res.json({ members });
+  }),
+);
+
+app.delete(
+  '/api/boards/:boardId/members/:userId',
+  requireAuth,
+  requireBoardRole('owner'),
+  asyncHandler(async (req, res) => {
+    const { boardId, userId } = req.params;
+    const [existing] = await pool.query(
+      'SELECT role FROM board_members WHERE board_id = ? AND user_id = ?',
+      [boardId, userId],
+    );
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Member not found on this board.' });
+    }
+    if (existing[0].role === 'owner') {
+      return res.status(400).json({ error: 'Cannot remove the board owner.' });
+    }
+
+    await pool.query('DELETE FROM board_members WHERE board_id = ? AND user_id = ?', [boardId, userId]);
+    const members = await listBoardMembers(boardId);
+    res.json({ members });
+  }),
+);
+
+app.post(
+  '/api/boards/:boardId/share-links',
+  requireAuth,
+  requireBoardRole('owner'),
+  asyncHandler(async (req, res) => {
+    const { boardId } = req.params;
+    const role = String(req.body?.role || 'viewer').trim().toLowerCase();
+    const rawDays = Number(req.body?.expiresInDays ?? 14);
+    const days = Math.min(90, Math.max(1, Math.round(rawDays || 14)));
+
+    if (!ALLOWED_SHARE_ROLES.has(role)) {
+      return res.status(400).json({ error: 'Role must be editor, commenter, or viewer.' });
+    }
+
+    const token = makeToken();
+    const expiresAt = Date.now() + days * 24 * 60 * 60 * 1000;
+
+    await pool.query(
+      'INSERT INTO share_links (token, board_id, role, created_by, expires_at) VALUES (?, ?, ?, ?, ?)',
+      [token, boardId, role, req.user.id, expiresAt],
+    );
+
+    res.status(201).json({
+      shareLink: { token, role, expiresAt },
+    });
+  }),
+);
+
+app.delete(
+  '/api/boards/:boardId/share-links/:token',
+  requireAuth,
+  requireBoardRole('owner'),
+  asyncHandler(async (req, res) => {
+    const { boardId, token } = req.params;
+    const [result] = await pool.query(
+      'DELETE FROM share_links WHERE token = ? AND board_id = ?',
+      [token, boardId],
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: 'Share link not found.' });
+    }
+    res.json({ ok: true });
+  }),
+);
+
+// Preview an invite link before signing in / joining
+app.get(
+  '/api/share/:token',
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query(
+      `SELECT sl.board_id AS boardId, sl.role, sl.expires_at AS expiresAt, b.name AS boardName
+       FROM share_links sl
+       INNER JOIN boards b ON b.id = sl.board_id
+       WHERE sl.token = ?`,
+      [req.params.token],
+    );
+    const link = rows[0];
+    if (!link || Number(link.expiresAt) < Date.now()) {
+      return res.status(404).json({ error: 'This invite link is invalid or has expired.' });
+    }
+    res.json({
+      boardName: link.boardName,
+      role: link.role,
+      expiresAt: link.expiresAt,
+    });
+  }),
+);
+
+// Accept an invite link (never downgrades an existing higher role like owner)
+app.post(
+  '/api/share/:token/join',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query(
+      'SELECT board_id AS boardId, role, expires_at AS expiresAt FROM share_links WHERE token = ?',
+      [req.params.token],
+    );
+    const link = rows[0];
+    if (!link || Number(link.expiresAt) < Date.now()) {
+      return res.status(404).json({ error: 'This invite link is invalid or has expired.' });
+    }
+
+    const [existing] = await pool.query(
+      'SELECT role FROM board_members WHERE board_id = ? AND user_id = ?',
+      [link.boardId, req.user.id],
+    );
+    const currentRole = existing[0]?.role;
+
+    let finalRole = link.role;
+    if (currentRole && (ROLE_RANK[currentRole] || 0) >= (ROLE_RANK[link.role] || 0)) {
+      finalRole = currentRole;
+    } else if (currentRole) {
+      await pool.query(
+        'UPDATE board_members SET role = ? WHERE board_id = ? AND user_id = ?',
+        [link.role, link.boardId, req.user.id],
+      );
+    } else {
+      await pool.query(
+        'INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, ?)',
+        [link.boardId, req.user.id, link.role],
+      );
+    }
+
+    res.json({ boardId: link.boardId, role: finalRole });
+  }),
+);
+
+// ==========================================
+// EVAL HOOKS (env-flag gated for automated grading)
+// ==========================================
+app.post(
+  '/api/eval/session',
+  asyncHandler(async (req, res) => {
+    if (process.env.ENABLE_EVAL_HOOKS !== 'true') {
+      return res.status(403).json({ error: 'Eval hooks are disabled.' });
+    }
+
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+
+      const tag = makeId('eval');
+      const roles = ['owner', 'editor', 'commenter', 'viewer'];
+      const tokens = {};
+      const userIds = {};
+      const dummyHash = await hashPassword(makeToken()); // random unusable password
+      const expiresAt = Date.now() + SESSION_MS;
+
+      for (let i = 0; i < roles.length; i += 1) {
+        const role = roles[i];
+        const userId = makeId('u');
+        const token = makeToken();
+        userIds[role] = userId;
+        tokens[role] = token;
+
+        await conn.query(
+          'INSERT INTO users (id, name, email, color, password_hash) VALUES (?, ?, ?, ?, ?)',
+          [userId, `Eval ${role}`, `${tag}_${role}@eval.local`, USER_COLORS[i], dummyHash],
+        );
+        await conn.query(
+          'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
+          [hashToken(token), userId, expiresAt],
+        );
+      }
+
+      const boardId = makeId('b');
+      await conn.query(
+        'INSERT INTO boards (id, name, owner_id) VALUES (?, ?, ?)',
+        [boardId, `Eval Board ${tag}`, userIds.owner],
+      );
+
+      for (const role of roles) {
+        await conn.query(
+          'INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, ?)',
+          [boardId, userIds[role], role],
+        );
+      }
+
+      await conn.commit();
+      res.status(201).json({
+        board_id: boardId,
+        owner_token: tokens.owner,
+        editor_token: tokens.editor,
+        commenter_token: tokens.commenter,
+        viewer_token: tokens.viewer,
+      });
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
   }),
 );
 

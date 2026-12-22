@@ -4,8 +4,8 @@
 const boardId = decodeURIComponent(window.location.pathname.split('/').filter(Boolean).pop() || '');
 
 const STICKY_COLORS = ['#FEF08A', '#BBF7D0', '#BFDBFE', '#FBCFE8', '#FED7AA'];
-const MIN_BOARD_W = 2400;
-const MIN_BOARD_H = 1600;
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 2.5;
 const MIN_NOTE_W = 140;
 const MIN_NOTE_H = 110;
 
@@ -16,12 +16,23 @@ const roleBadgeEl = document.getElementById('roleBadge');
 const addStickyBtn = document.getElementById('addStickyBtn');
 const undoBtn = document.getElementById('undoBtn');
 const redoBtn = document.getElementById('redoBtn');
+const shareBtn = document.getElementById('shareBtn');
 const logoutBtn = document.getElementById('logoutBtn');
+const zoomOutBtn = document.getElementById('zoomOutBtn');
+const zoomResetBtn = document.getElementById('zoomResetBtn');
+const zoomInBtn = document.getElementById('zoomInBtn');
+const zoomFitBtn = document.getElementById('zoomFitBtn');
 const toastEl = document.getElementById('toast');
 
 let canEdit = false;
+let currentBoardName = 'Board';
 let objectsState = [];
 let toastTimer = null;
+
+// Camera state for infinite drag-to-pan + zoom
+let panX = 0;
+let panY = 0;
+let zoom = 1;
 
 function showToast(msg) {
   toastEl.textContent = msg;
@@ -30,19 +41,144 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
 }
 
-// Auto-expand the board whenever notes are dragged or resized near the edges
-function expandBoardIfNeeded() {
-  let maxRight = MIN_BOARD_W;
-  let maxBottom = MIN_BOARD_H;
-  for (const obj of objectsState) {
-    const right = Number(obj.x || 0) + Number(obj.w || 220) + 400;
-    const bottom = Number(obj.y || 0) + Number(obj.h || 180) + 400;
-    if (right > maxRight) maxRight = right;
-    if (bottom > maxBottom) maxBottom = bottom;
-  }
-  canvas.style.width = `${maxRight}px`;
-  canvas.style.height = `${maxBottom}px`;
+// Apply camera transform to canvas and scale the dot grid to match
+function applyCamera() {
+  canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+  const gridSize = Math.max(8, 24 * zoom);
+  viewport.style.backgroundSize = `${gridSize}px ${gridSize}px`;
+  viewport.style.backgroundPosition = `${panX}px ${panY}px`;
+  zoomResetBtn.textContent = `${Math.round(zoom * 100)}%`;
 }
+
+// Zoom smoothly while keeping screen point (cx, cy) anchored under cursor / center
+function setZoomAt(nextZoom, cx, cy) {
+  const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(nextZoom.toFixed(2))));
+  if (clamped === zoom) return;
+  const worldX = (cx - panX) / zoom;
+  const worldY = (cy - panY) / zoom;
+  zoom = clamped;
+  panX = cx - worldX * zoom;
+  panY = cy - worldY * zoom;
+  applyCamera();
+}
+
+function zoomByFactor(factor) {
+  const rect = viewport.getBoundingClientRect();
+  setZoomAt(zoom * factor, rect.width / 2, rect.height / 2);
+}
+
+function resetZoom() {
+  const rect = viewport.getBoundingClientRect();
+  setZoomAt(1, rect.width / 2, rect.height / 2);
+}
+
+function fitToContent() {
+  if (objectsState.length === 0) {
+    panX = 0;
+    panY = 0;
+    zoom = 1;
+    applyCamera();
+    return;
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const obj of objectsState) {
+    const x = Number(obj.x || 0);
+    const y = Number(obj.y || 0);
+    const w = Math.max(MIN_NOTE_W, Number(obj.w || 220));
+    const h = Math.max(MIN_NOTE_H, Number(obj.h || 180));
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x + w > maxX) maxX = x + w;
+    if (y + h > maxY) maxY = y + h;
+  }
+  const rect = viewport.getBoundingClientRect();
+  const pad = 80;
+  const contentW = Math.max(100, maxX - minX);
+  const contentH = Math.max(100, maxY - minY);
+  const fitZoom = Math.min(
+    1.25,
+    Math.max(MIN_ZOOM, Math.min((rect.width - pad * 2) / contentW, (rect.height - pad * 2) / contentH)),
+  );
+  zoom = Number(fitZoom.toFixed(2));
+  panX = (rect.width - contentW * zoom) / 2 - minX * zoom;
+  panY = (rect.height - contentH * zoom) / 2 - minY * zoom;
+  applyCamera();
+}
+
+zoomOutBtn.addEventListener('click', () => zoomByFactor(0.8));
+zoomInBtn.addEventListener('click', () => zoomByFactor(1.25));
+zoomResetBtn.addEventListener('click', resetZoom);
+zoomFitBtn.addEventListener('click', fitToContent);
+
+// Click-and-drag on empty canvas (or middle-mouse anywhere) to pan in all directions
+viewport.addEventListener('pointerdown', (e) => {
+  const isMiddle = e.button === 1;
+  const isEmptyLeft = e.button === 0 && !e.target.closest('.sticky') && !e.target.closest('.zoom-controls');
+  if (!isMiddle && !isEmptyLeft) return;
+
+  e.preventDefault();
+  viewport.classList.add('panning');
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const startPanX = panX;
+  const startPanY = panY;
+
+  const onMove = (ev) => {
+    panX = startPanX + (ev.clientX - startX);
+    panY = startPanY + (ev.clientY - startY);
+    applyCamera();
+  };
+
+  const onUp = () => {
+    viewport.classList.remove('panning');
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+});
+
+// Mouse wheel: Ctrl/Cmd+Wheel zooms at cursor; plain wheel pans smoothly
+viewport.addEventListener(
+  'wheel',
+  (e) => {
+    // Allow scrolling long text inside a sticky note textarea
+    if (e.target.closest('textarea') && !e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      const rect = viewport.getBoundingClientRect();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      setZoomAt(zoom * factor, e.clientX - rect.left, e.clientY - rect.top);
+    } else {
+      panX -= e.deltaX;
+      panY -= e.deltaY;
+      applyCamera();
+    }
+  },
+  { passive: false },
+);
+
+// Keyboard zoom shortcuts: Ctrl+= (zoom in), Ctrl+- (zoom out), Ctrl+0 (reset)
+document.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (!mod) return;
+  if (e.key === '=' || e.key === '+') {
+    e.preventDefault();
+    zoomByFactor(1.25);
+  } else if (e.key === '-') {
+    e.preventDefault();
+    zoomByFactor(0.8);
+  } else if (e.key === '0') {
+    e.preventDefault();
+    resetZoom();
+  }
+});
+
+applyCamera();
 
 const history = createUndoManager({
   maxSteps: 50,
@@ -75,7 +211,6 @@ function renderObjects(objects) {
   for (const obj of objects) {
     canvas.appendChild(createStickyElement(obj));
   }
-  expandBoardIfNeeded();
 }
 
 function createStickyElement(obj) {
@@ -254,8 +389,8 @@ function createStickyElement(obj) {
       let newY = oldY;
 
       const onMove = (ev) => {
-        newX = Math.max(0, Math.round(oldX + (ev.clientX - startX)));
-        newY = Math.max(0, Math.round(oldY + (ev.clientY - startY)));
+        newX = Math.round(oldX + (ev.clientX - startX) / zoom);
+        newY = Math.round(oldY + (ev.clientY - startY) / zoom);
         el.style.left = `${newX}px`;
         el.style.top = `${newY}px`;
       };
@@ -272,7 +407,6 @@ function createStickyElement(obj) {
           });
           obj.x = newX;
           obj.y = newY;
-          expandBoardIfNeeded();
           history.push({
             undo: async () => {
               await api(`/api/boards/${encodeURIComponent(boardId)}/objects/${encodeURIComponent(id)}`, {
@@ -319,8 +453,8 @@ function createStickyElement(obj) {
       let newH = oldH;
 
       const onMove = (ev) => {
-        newW = Math.max(MIN_NOTE_W, Math.round(oldW + (ev.clientX - startX)));
-        newH = Math.max(MIN_NOTE_H, Math.round(oldH + (ev.clientY - startY)));
+        newW = Math.max(MIN_NOTE_W, Math.round(oldW + (ev.clientX - startX) / zoom));
+        newH = Math.max(MIN_NOTE_H, Math.round(oldH + (ev.clientY - startY) / zoom));
         el.style.width = `${newW}px`;
         el.style.height = `${newH}px`;
       };
@@ -337,7 +471,6 @@ function createStickyElement(obj) {
           });
           obj.w = newW;
           obj.h = newH;
-          expandBoardIfNeeded();
           history.push({
             undo: async () => {
               await api(`/api/boards/${encodeURIComponent(boardId)}/objects/${encodeURIComponent(id)}`, {
@@ -372,10 +505,11 @@ function createStickyElement(obj) {
 
 addStickyBtn.addEventListener('click', async () => {
   if (!canEdit) return;
+  const rect = viewport.getBoundingClientRect();
   const payload = {
     type: 'sticky',
-    x: Math.max(40, Math.round(viewport.scrollLeft + 120)),
-    y: Math.max(40, Math.round(viewport.scrollTop + 100)),
+    x: Math.round((rect.width / 2 - panX) / zoom - 110),
+    y: Math.round((rect.height / 2 - panY) / zoom - 90),
     w: 220,
     h: 180,
     text: '',
@@ -410,6 +544,14 @@ addStickyBtn.addEventListener('click', async () => {
   }
 });
 
+shareBtn.addEventListener('click', () => {
+  openShareModal({
+    boardId,
+    boardName: currentBoardName,
+    onToast: showToast,
+  });
+});
+
 logoutBtn.addEventListener('click', async () => {
   try {
     await api('/api/auth/logout', { method: 'POST' });
@@ -434,9 +576,11 @@ async function init() {
       return;
     }
 
+    currentBoardName = board.name;
     boardTitleEl.textContent = board.name;
     document.title = `${board.name} — Mirro`;
     roleBadgeEl.textContent = board.role;
+    document.body.classList.remove('auth-pending');
     canEdit = board.role === 'owner' || board.role === 'editor';
     addStickyBtn.style.display = canEdit ? '' : 'none';
     undoBtn.style.display = canEdit ? '' : 'none';
@@ -444,12 +588,14 @@ async function init() {
     history.notify();
 
     await refreshBoard();
+    fitToContent();
   } catch (err) {
     if (err.status === 401) {
       clearToken();
       window.location.href = '/login';
       return;
     }
+    document.body.classList.remove('auth-pending');
     showToast(err.message || 'Could not load board');
   }
 }

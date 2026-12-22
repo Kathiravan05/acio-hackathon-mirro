@@ -35,8 +35,19 @@
 
   <script src="/js/api.js"></script>
   <script>
+    function getSafeNext() {
+      const next = new URLSearchParams(window.location.search).get('next') || '';
+      return next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';
+    }
+
+    const nextPath = getSafeNext();
+    const signupAnchor = document.querySelector('.auth-footer a');
+    if (signupAnchor && nextPath !== '/dashboard') {
+      signupAnchor.href = `/signup?next=${encodeURIComponent(nextPath)}`;
+    }
+
     if (getToken()) {
-      window.location.href = '/dashboard';
+      window.location.href = nextPath;
     }
 
     const form = document.getElementById('loginForm');
@@ -63,7 +74,7 @@
           }),
         });
         setToken(res.token);
-        window.location.href = '/dashboard';
+        window.location.href = nextPath;
       } catch (err) {
         showError(err.message || 'Sign in failed');
         submitBtn.disabled = false;

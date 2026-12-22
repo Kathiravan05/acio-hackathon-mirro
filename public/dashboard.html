@@ -6,8 +6,13 @@
   <title>Mirro — Your Boards</title>
   <link rel="stylesheet" href="/css/style.css" />
   <link rel="stylesheet" href="/css/dashboard.css" />
+  <script>
+    if (!sessionStorage.getItem('mirro_token')) {
+      window.location.replace('/login');
+    }
+  </script>
 </head>
-<body>
+<body class="auth-pending">
   <header class="hub-topbar">
     <div class="hub-brand">Mirro</div>
     <div class="hub-user">

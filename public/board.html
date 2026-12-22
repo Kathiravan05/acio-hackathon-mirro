@@ -6,8 +6,13 @@
   <title>Mirro — Board</title>
   <link rel="stylesheet" href="/css/style.css" />
   <link rel="stylesheet" href="/css/board.css" />
+  <script>
+    if (!sessionStorage.getItem('mirro_token')) {
+      window.location.replace('/login');
+    }
+  </script>
 </head>
-<body class="board-page">
+<body class="board-page auth-pending">
   <header class="board-topbar">
     <div class="topbar-left">
       <a href="/dashboard" class="btn-tool">← Back to Boards</a>
@@ -18,6 +23,7 @@
     <div class="topbar-right">
       <button type="button" id="undoBtn" class="btn-tool" title="Undo (Ctrl+Z)" disabled>↩ Undo</button>
       <button type="button" id="redoBtn" class="btn-tool" title="Redo (Ctrl+Y)" disabled>↪ Redo</button>
+      <button type="button" id="shareBtn" class="btn-tool">Share</button>
       <button type="button" id="addStickyBtn" class="btn-tool btn-primary">+ Add Sticky</button>
       <button type="button" id="logoutBtn" class="btn-tool">Sign Out</button>
     </div>
@@ -25,6 +31,12 @@
 
   <main id="viewport" class="board-viewport">
     <div id="canvas" class="board-canvas"></div>
+    <div class="zoom-controls" aria-label="Canvas zoom controls">
+      <button type="button" id="zoomOutBtn" class="zoom-btn" title="Zoom out (Ctrl+-)">−</button>
+      <button type="button" id="zoomResetBtn" class="zoom-label" title="Reset zoom to 100% (Ctrl+0)">100%</button>
+      <button type="button" id="zoomInBtn" class="zoom-btn" title="Zoom in (Ctrl++)">+</button>
+      <button type="button" id="zoomFitBtn" class="zoom-btn zoom-fit" title="Fit all notes on screen">Fit</button>
+    </div>
   </main>
 
   <div id="toast" class="toast"></div>
@@ -32,6 +44,7 @@
   <script src="/js/api.js"></script>
   <script src="/js/confirm.js"></script>
   <script src="/js/undo.js"></script>
+  <script src="/js/share.js"></script>
   <script src="/js/board.js"></script>
 </body>
 </html>

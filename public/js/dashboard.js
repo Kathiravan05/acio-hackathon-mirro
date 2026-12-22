@@ -193,6 +193,7 @@ async function init() {
   }
   try {
     const me = await api('/api/auth/me');
+    document.body.classList.remove('auth-pending');
     userNameEl.textContent = `${me.user.name} (${me.user.email})`;
     allBoards = me.boards || [];
     renderBoards();

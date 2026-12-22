@@ -95,6 +95,18 @@ VALUES
     3
   );
 
+-- Shareable invite links for boards (expires_at stored in Unix ms like sessions)
+CREATE TABLE IF NOT EXISTS share_links (
+  token VARCHAR(64) PRIMARY KEY,
+  board_id VARCHAR(64) NOT NULL,
+  role ENUM('editor', 'commenter', 'viewer') NOT NULL DEFAULT 'viewer',
+  created_by VARCHAR(64) NOT NULL,
+  expires_at BIGINT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_share_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,
+  CONSTRAINT fk_share_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+);
+
 -- If upgrading an OLD database missing created_at on board_objects, run manually:
 -- ALTER TABLE board_objects ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
 -- ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) NOT NULL;

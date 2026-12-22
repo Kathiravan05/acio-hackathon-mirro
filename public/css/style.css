@@ -10,6 +10,11 @@ body {
   color: #0f172a;
 }
 
+/* Hide protected pages until auth check completes to prevent redirect flash */
+body.auth-pending {
+  visibility: hidden;
+}
+
 /* Shared Buttons */
 .btn-primary,
 .btn-outline,

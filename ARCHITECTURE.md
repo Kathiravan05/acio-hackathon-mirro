@@ -1,6 +1,6 @@
-# Mirro — Architecture (Current Release 1.1)
+# Mirro — Architecture (Release 2)
 
-This document describes the **current release 1.1** in `acio-hackathon-mirro/`: a lightweight collaborative whiteboard built with **plain HTML + CSS + JavaScript**, **Node.js (Express 5)**, and **MySQL / MariaDB** (designed to run comfortably in **2 GB RAM** system).
+This document describes **Release 2** in `acio-hackathon-mirro/`: a lightweight collaborative whiteboard built with **plain HTML + CSS + JavaScript**, **Node.js (Express 5)**, and **MySQL / MariaDB**.
 
 ---
 
@@ -10,21 +10,25 @@ This document describes the **current release 1.1** in `acio-hackathon-mirro/`: 
 graph LR
   subgraph Client["Browser Client - public"]
     AuthUI["login.html / signup.html"]
+    ShareUI["share.html - Invite Join"]
     DashUI["dashboard.html + dashboard.js"]
     BoardUI["board.html + board.js"]
+    ShareJS["js/share.js - Share Modal"]
     ApiJS["js/api.js - Bearer Token"]
     ConfirmJS["js/confirm.js - Delete Modal"]
     UndoJS["js/undo.js - Undo and Redo"]
     AuthUI --> ApiJS
+    ShareUI --> ApiJS
     DashUI --> ApiJS
     DashUI --> ConfirmJS
     BoardUI --> ApiJS
     BoardUI --> ConfirmJS
     BoardUI --> UndoJS
+    BoardUI --> ShareJS
   end
 
   subgraph Server["Node.js Express 5 - server"]
-    Routes["server.js - Routes and REST API"]
+    Routes["server.js - Routes REST and Eval"]
     AuthMW["auth.js - scrypt and RBAC"]
     DBPool["db.js - mysql2 Pool limit 5"]
     Routes --> AuthMW
@@ -39,6 +43,7 @@ graph LR
     Members[("board_members")]
     Objects[("board_objects")]
     Templates[("templates")]
+    ShareLinks[("share_links")]
   end
 
   ApiJS -->|JSON + Bearer token| Routes
@@ -49,24 +54,26 @@ graph LR
 
 | Layer | Responsibility | Key Files |
 | --- | --- | --- |
-| **Presentation** | Clean HTML views, shared CSS, DOM updates via `textContent`/`.value` | `public/*.html`, `public/css/*.css` |
-| **Client Helpers** | API calls + Bearer header, delete confirmation popup, Undo/Redo stack | `public/js/api.js`, `confirm.js`, `undo.js` |
-| **Page Controllers** | Boards Hub (templates, create, filter, delete) & Board Canvas (drag, resize, edit, color, auto-expand) | `public/js/dashboard.js`, `board.js` |
-| **API & Routing** | Clean page URLs (no `.html`), input validation, transactions, JSON responses | `server/server.js` |
+| **Presentation** | Clean HTML views, shared CSS, `auth-pending` anti-flash guard | `public/*.html`, `public/css/*.css` |
+| **Client Helpers** | Unified Bearer API client, confirm modal, Undo/Redo stack, Share modal | `public/js/api.js`, `confirm.js`, `undo.js`, `share.js` |
+| **Page Controllers** | Boards Hub (templates, create, filter, delete) & Board Canvas (infinite drag-to-pan, zoom, drag/resize/edit/color notes) | `public/js/dashboard.js`, `board.js` |
+| **API & Routing** | Clean page URLs, REST CRUD, sharing/invite routes, env-gated eval hook | `server/server.js` |
 | **Auth & RBAC** | `scrypt` password hashing, SHA-256 session tokens, per-board role checks | `server/auth.js` |
-| **Persistence** | Pooled MySQL connections (`connectionLimit: 5`), MariaDB/MySQL JSON compatibility | `server/db.js`, `sql/schema.sql` |
+| **Persistence** | Pooled MySQL connections (`connectionLimit: 5`), MariaDB/MySQL JSON helper | `server/db.js`, `sql/schema.sql` |
 
 ---
 
-## 2. Data Model (ERD)
+## 2. Data Model (7 Tables)
 
 ```mermaid
 erDiagram
   users ||--o{ sessions : has
   users ||--o{ boards : owns
   users ||--o{ board_members : joins
+  users ||--o{ share_links : creates
   boards ||--o{ board_members : grants
   boards ||--o{ board_objects : contains
+  boards ||--o{ share_links : shares
   templates ||..o{ boards : clones
 
   users {
@@ -123,39 +130,42 @@ erDiagram
     int sort_order
     timestamp created_at
   }
+
+  share_links {
+    string token PK
+    string board_id FK
+    string role
+    string created_by FK
+    bigint expires_at
+    timestamp created_at
+  }
 ```
 
 ### Why `board_members` holds roles (not `users`)
-The same user can be **owner** of one board, **editor** on a teammate's board, and **viewer** on another. Storing `role` on the `(board_id, user_id)` join table enables true per-board permissions.
+The same user can be **owner** of one board, **editor** on a teammate's board, and **viewer** on another. Storing `role` on `(board_id, user_id)` supports true per-board permissions (`owner`, `editor`, `commenter`, `viewer`).
 
 ---
 
 ## 3. Core Flowcharts
 
-### A. Authentication & Session Flow
+### A. Authentication, Redirect Guard & Session Flow
 
 ```mermaid
 graph TD
-  Start(["User submits login or signup"]) --> Validate{"Inputs valid?"}
-  Validate -->|No| Err400["400 Bad Request"]
-  Validate -->|Yes| Action{"Register or Login?"}
+  Visit(["Open localhost 3000"]) --> Redir["Redirect to /login"]
+  Redir --> HasTok{"Token in sessionStorage?"}
+  HasTok -->|Yes| GoDash["Open /dashboard"]
+  HasTok -->|No| AuthForm["Submit login or signup"]
 
-  Action -->|Register| CheckDup{"Email exists?"}
-  CheckDup -->|Yes| Err409["409 Conflict"]
-  CheckDup -->|No| HashNew["scrypt hash with random salt"]
-  HashNew --> InsertUser["INSERT into users"]
-  InsertUser --> CreateToken["makeToken 256-bit random"]
-
-  Action -->|Login| FindUser["SELECT user by email"]
-  FindUser --> Verify{"Password matches?"}
-  Verify -->|No| Err401["401 Invalid credentials"]
-  Verify -->|Yes| CreateToken
-
-  CreateToken --> HashTok["SHA-256 hashToken"]
+  AuthForm --> Valid{"Valid credentials?"}
+  Valid -->|No| Err["400 or 401 or 409 error"]
+  Valid -->|Yes| MakeTok["makeToken 256-bit random"]
+  MakeTok --> HashTok["SHA-256 hashToken"]
   HashTok --> SaveSess["INSERT into sessions expires_at ms"]
-  SaveSess --> ReturnTok["Return token and user JSON"]
-  ReturnTok --> StoreBrowser["Save token in sessionStorage"]
-  StoreBrowser --> Redirect["Redirect to /dashboard"]
+  SaveSess --> SaveClient["Save token in sessionStorage"]
+  SaveClient --> NextCheck{"Safe ?next= path?"}
+  NextCheck -->|Yes| GoNext["Redirect to /share/token"]
+  NextCheck -->|No| GoDash
 ```
 
 ### B. Authorization (RBAC) Middleware Flow
@@ -181,58 +191,56 @@ graph TD
 
 Role rank table: `viewer (1) < commenter (2) < editor (3) < owner (4)`.
 
-### C. Dynamic Templates & Board Creation Flow
+### C. Board Sharing & Invite Link Flow (Release 2)
 
 ```mermaid
 graph TD
-  LoadDash(["Open /dashboard"]) --> FetchMe["GET /api/auth/me"]
-  FetchMe --> RenderBoards["Render My Boards grid"]
-  FetchMe --> FetchTpl["GET /api/templates is_active = 1"]
-  FetchTpl --> RenderTpl["Render template cards"]
+  Owner(["Owner clicks Share"]) --> OpenModal["GET /api/boards/id/access"]
+  OpenModal --> Action{"Owner choice"}
+  Action -->|Invite email| AddMem["POST /members - owner only"]
+  Action -->|Create link| MakeLink["POST /share-links - 14 day token"]
+  Action -->|Revoke or Remove| Confirm["confirmDialog popup"]
+  Confirm -->|Confirmed| DelAccess["DELETE link or member"]
 
-  RenderTpl --> ClickTpl["Click template or New Blank Board"]
-  ClickTpl --> PostBoard["POST /api/boards"]
-  PostBoard --> BeginTx["MySQL Transaction BEGIN"]
-  BeginTx --> LoadTpl{"templateId set?"}
-  LoadTpl -->|Yes| ParseJSON["Parse objects_json array"]
-  LoadTpl -->|No| Blank["Empty array"]
-  ParseJSON --> InsertBoard["INSERT into boards"]
-  Blank --> InsertBoard
-  InsertBoard --> InsertOwner["INSERT owner into board_members"]
-  InsertOwner --> CloneObjs["INSERT objects into board_objects"]
-  CloneObjs --> CommitTx["COMMIT"]
-  CommitTx --> OpenBoard["Redirect to /board/boardId"]
+  MakeLink --> OpenUrl["Teammate opens /share/token"]
+  OpenUrl --> Preview["GET /api/share/token preview"]
+  Preview --> LoggedIn{"Signed in?"}
+  LoggedIn -->|No| SignInNext["Redirect /login?next=/share/token"]
+  SignInNext --> OpenUrl
+  LoggedIn -->|Yes| Join["POST /api/share/token/join"]
+  Join --> Upsert["Insert or upgrade role never downgrade"]
+  Upsert --> OpenBoard["Redirect to /board/boardId"]
 ```
 
-> Adding or removing templates requires **zero code changes or redeploys** — run `INSERT INTO templates ...` or `UPDATE templates SET is_active = 0 WHERE id = '...'` directly in MySQL.
-
-### D. Sticky Note Edit, Resize, Delete-Confirm & Undo/Redo Flow
+### D. Env-Gated Eval Hook Flow (Release 2)
 
 ```mermaid
 graph TD
-  Open(["Open /board/boardId"]) --> CheckAuth["GET /api/auth/me"]
-  CheckAuth --> Match{"Board in me.boards?"}
-  Match -->|No| BackDash["Redirect to /dashboard"]
-  Match -->|Yes| RoleUI["Set canEdit for owner or editor"]
-  RoleUI --> LoadObjs["GET /api/boards/id/objects"]
-  LoadObjs --> Draw["Render sticky notes and expand board"]
+  Grader(["POST /api/eval/session"]) --> Flag{"ENABLE_EVAL_HOOKS = true?"}
+  Flag -->|No| Deny["403 Eval hooks disabled"]
+  Flag -->|Yes| Tx["MySQL Transaction BEGIN"]
+  Tx --> SeedUsers["Create 4 eval users and sessions"]
+  SeedUsers --> SeedBoard["Create eval board and memberships"]
+  SeedBoard --> Commit["COMMIT"]
+  Commit --> Return["Return board_id and 4 role tokens"]
+```
 
-  Draw --> Act{"User action"}
+### E. Dynamic Templates & Sticky Note Flow
+
+```mermaid
+graph TD
+  LoadDash(["Open /dashboard"]) --> FetchTpl["GET /api/templates is_active = 1"]
+  FetchTpl --> Create["POST /api/boards with templateId"]
+  Create --> Clone["Transaction clones objects_json"]
+  Clone --> Open(["Open /board/boardId"])
+  Open --> Act{"Editor action"}
   Act -->|Add| PostObj["POST /objects"]
   Act -->|Drag Resize Edit Color| PatchObj["PATCH /objects/id"]
-  Act -->|Click Delete| Confirm{"confirmDialog confirmed?"}
-  Confirm -->|Cancel or Esc| NoOp["No API call"]
-  Confirm -->|Delete| DelObj["DELETE /objects/id"]
-
-  PostObj --> PushUndo["Push to 50-step Undo stack"]
-  PatchObj --> PushUndo
-  DelObj --> PushUndo
-
-  PushUndo --> UndoKey{"Ctrl+Z or Undo btn?"}
-  UndoKey -->|Yes| RunUndo["Run undo API call and refresh"]
-  RunUndo --> PushRedo["Push to Redo stack"]
-  PushRedo --> RedoKey{"Ctrl+Y or Redo btn?"}
-  RedoKey -->|Yes| RunRedo["Run redo API call and refresh"]
+  Act -->|Delete btn| Confirm{"confirmDialog"}
+  Confirm -->|Confirm| DelObj["DELETE /objects/id"]
+  PostObj --> Undo["Push to 50-step Undo/Redo stack"]
+  PatchObj --> Undo
+  DelObj --> Undo
 ```
 
 ---
@@ -241,8 +249,8 @@ graph TD
 
 | Method | Path | Min Role | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/`, `/login`, `/signup`, `/dashboard`, `/board/:boardId` | Public HTML | Clean URLs (hide `.html` extension) |
-| `GET` | `/api/health` | Public | Server liveness check |
+| `GET` | `/`, `/login`, `/signup`, `/dashboard`, `/board/:boardId`, `/share/:token` | Public HTML | Clean URLs (hide `.html` extension) |
+| `GET` | `/api/health` | Public | Server liveness + `evalHooksEnabled` |
 | `POST` | `/api/auth/register` (alias `/api/auth/signup`) | Public | Create user (`scrypt`), create 7-day session |
 | `POST` | `/api/auth/login` | Public | Verify password, issue 7-day session token |
 | `POST` | `/api/auth/logout` | Authenticated | Delete session row from `sessions` |
@@ -250,11 +258,19 @@ graph TD
 | `GET` | `/api/templates` | Authenticated | Active MySQL templates (`is_active = 1`) |
 | `GET` | `/api/boards` | Authenticated | List accessible boards |
 | `POST` | `/api/boards` | Authenticated | Create blank board or clone MySQL template |
-| `DELETE` | `/api/boards/:boardId` | `owner` | Delete board, members, and objects |
+| `DELETE` | `/api/boards/:boardId` | `owner` | Delete board, members, share links, and objects |
 | `GET` | `/api/boards/:boardId/objects` | `viewer` | Fetch all objects for a board |
 | `POST` | `/api/boards/:boardId/objects` | `editor` | Create object (bounds clamped server-side) |
 | `PATCH` | `/api/boards/:boardId/objects/:id` | `editor` | Partial update (`x`, `y`, `w`, `h`, `text`, `color`, `type`) |
 | `DELETE` | `/api/boards/:boardId/objects/:id` | `editor` | Delete object from board |
+| `GET` | `/api/boards/:boardId/access` | `viewer` | List members (and active share links for owner) |
+| `POST` | `/api/boards/:boardId/members` | `owner` | Invite or update registered user role by email |
+| `DELETE` | `/api/boards/:boardId/members/:userId` | `owner` | Remove a non-owner collaborator |
+| `POST` | `/api/boards/:boardId/share-links` | `owner` | Create expiring invite link (`editor`/`commenter`/`viewer`) |
+| `DELETE` | `/api/boards/:boardId/share-links/:token` | `owner` | Revoke an invite link |
+| `GET` | `/api/share/:token` | Public | Preview board name and invited role |
+| `POST` | `/api/share/:token/join` | Authenticated | Join board without downgrading existing role |
+| `POST` | `/api/eval/session` | Env-gated | Create fresh eval board + 4 role tokens (`ENABLE_EVAL_HOOKS=true`) |
 
 ---
 
@@ -262,31 +278,34 @@ graph TD
 
 | Decision | Why | Trade-off |
 | --- | --- | --- |
-| **Express clean routes** | Single process hides `.html`, saves RAM on 2 GB | Slightly more route boilerplate in `server.js` |
-| **`sessionStorage` for tokens** | Lets you open two tabs with **different users/roles** during testing | Closing a tab clears that tab's login |
-| **`expires_at` as Unix `BIGINT` ms** | Avoids MySQL/Node timezone mismatches on `NOW()` comparisons | Less human-readable in phpMyAdmin than `DATETIME` |
-| **Templates in MySQL (`is_active`)** | Add, edit, or hide templates live with SQL — no redeploy needed | Requires one DB query on dashboard load |
-| **`parseJsonArray()` helper** | MariaDB (alwaysdata) returns `JSON` columns as strings; MySQL 8 may return arrays | Small helper keeps local and prod behavior identical |
-| **DOM sticky notes + auto-expand** | Fast to build and crisp for small/medium boards | Needs Canvas 2D + viewport culling before 2,000+ objects |
-| **REST Undo/Redo (50-step cap)** | Simple, low-RAM, works immediately with MySQL | Single-user until upgraded to Yjs `Y.UndoManager` |
-| **Connection pool limit `5`** | Keeps MySQL RAM low on free hosting tiers | Fine for dozens of concurrent REST users; tune upward if scaling |
+| **Express clean routes** | Single process hides `.html` | Slightly more route boilerplate in `server.js` |
+| **`sessionStorage` + anti-flash guard** | Lets you test different users/roles in separate tabs simultaneously | Closing a tab clears that tab's login |
+| **`expires_at` as Unix `BIGINT` ms** | Avoids MySQL/Node timezone mismatches | Less human-readable in phpMyAdmin than `DATETIME` |
+| **Templates in MySQL (`is_active`)** | Add, edit, or hide templates live with SQL — no redeploy needed | One extra query on dashboard load |
+| **`parseJsonArray()` helper** | MariaDB returns `JSON` columns as strings; MySQL 8 may return arrays | Keeps local and alwaysdata behavior identical |
+| **Share links never assign `owner`** | Prevents privilege escalation via leaked URL | Ownership stays explicit in `boards.owner_id` |
+| **Eval hook disabled by default** | Prevents strangers from minting eval accounts in production | Must set `ENABLE_EVAL_HOOKS=true` during grading |
+| **Connection pool limit `5`** | Keeps MySQL RAM low on free hosting tiers | Tune upward if traffic grows |
 
 ---
 
 ## 6. Security Controls
 
-- **Password hashing:** `scrypt` with random 16-byte salt per user (`161` chars stored in `VARCHAR(255)`) + `crypto.timingSafeEqual`.
+- **Password hashing:** `scrypt` + random 16-byte salt per user (`161` chars stored in `VARCHAR(255)`) + `crypto.timingSafeEqual`.
 - **Session tokens:** 256-bit random token returned once; only its **SHA-256 hash** is stored in `sessions`.
 - **SQL injection defense:** Parameterized `?` placeholders on every query.
 - **XSS defense:** Safe DOM APIs (`textContent` / `.value`), zero `innerHTML` injection of user data.
-- **Server-side RBAC:** Every board/object route checks `board_members` on the server; hiding UI buttons is only for UX.
+- **Open-redirect defense:** `?next=` redirects accept only relative paths starting with `/` (and not `//`).
+- **Server-side RBAC:** Every board, object, and sharing route checks `board_members` server-side.
 - **Input clamping:** Dimensions clamped (`w: 140..2000`, `h: 110..2000`), types whitelisted, text capped at 5,000 chars.
 - **Secrets hygiene:** `.env` ignored via `.gitignore`; only `.env.example` committed.
 
 ---
 
-## 7. Roadmap Beyond Current Release
+## 7. Release Status & Roadmap
 
-- **Release 2:** `share_links` table + invite modal + env-gated eval hooks (`ENABLE_EVAL_HOOKS=true`).
-- **Release 3:** Realtime WebSocket CRDT sync (`ws` + `yjs`), live cursors, IndexedDB offline merge, snapshot + WAL compaction, version history restore, Canvas 2D renderer for 2,000+ objects.
-- **Release 4:** Comments & `@mentions` notifications, async AI facilitator (cluster, text-to-diagram, summary with collaborative undo), PNG/SVG/PDF export.
+- **Release 1.0 (Done):** Auth, MySQL schema, basic board & sticky-note CRUD (add, drag, delete).
+- **Release 1.1 (Done):** Boards Hub, dynamic MySQL templates, editable/colored/resizable sticky notes, infinite drag-to-pan & zoom (`−`/`100%`/`+`/`Fit`, `Ctrl+Wheel`), delete confirmation, Undo/Redo, anti-flash redirect guard.
+- **Release 2.0 (Done):** `share_links` table, Share/Invite modal, `/share/:token` join flow, server-side RBAC enforcement, env-gated `POST /api/eval/session`.
+- **Release 3.0 (Next):** Realtime multi-user sync (`ws` + `yjs`), live cursors/names, IndexedDB offline edit merge, snapshot + WAL compaction, version history restore, Canvas 2D renderer for 2,000+ objects.
+- **Release 4.0 (Planned):** Comments & `@mentions` notifications, async AI facilitator (cluster, text-to-diagram, summary with collaborative undo), PNG/SVG/PDF export.
