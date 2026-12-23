@@ -1,57 +1,27 @@
 // Server-only authentication and role-based access helpers (zero extra npm packages).
 // Browser helpers live in public/js/api.js so server and client concerns stay cleanly separated.
-import crypto from 'crypto';
 import { pool } from './db.js';
+import {
+  ROLE_RANK,
+  hasBoardRole,
+  makeId,
+  makeToken,
+  hashToken,
+  hashPassword,
+  verifyPassword,
+  parseBearer,
+} from './helpers.js';
 
-// Numeric ranks make role checks simple:
-// owner (4) automatically passes editor (3), commenter (2), and viewer (1) checks.
-const ROLE_RANK = { viewer: 1, commenter: 2, editor: 3, owner: 4 };
-
-// Creates readable unique IDs like "u_a1b2c3d4e5f6" or "b_9f8e7d6c5b4a"
-export function makeId(prefix) {
-  return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
-}
-
-// Creates a random 256-bit login session token returned to the browser
-export function makeToken() {
-  return crypto.randomBytes(32).toString('base64url');
-}
-
-// Store only SHA-256 hashes of session tokens in MySQL
-export function hashToken(token) {
-  return crypto.createHash('sha256').update(String(token)).digest('hex');
-}
-
-// Salted scrypt password hash -> "salt:hash" (161 chars, fits easily in VARCHAR(255))
-export function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  return new Promise((resolve, reject) => {
-    crypto.scrypt(String(password), salt, 64, (err, key) => {
-      if (err) return reject(err);
-      resolve(`${salt}:${key.toString('hex')}`);
-    });
-  });
-}
-
-// Constant-time password comparison against stored "salt:hash"
-export function verifyPassword(password, storedHash) {
-  const [salt, keyHex] = String(storedHash || '').split(':');
-  if (!salt || !keyHex) return Promise.resolve(false);
-  const expected = Buffer.from(keyHex, 'hex');
-  return new Promise((resolve, reject) => {
-    crypto.scrypt(String(password), salt, 64, (err, key) => {
-      if (err) return reject(err);
-      if (key.length !== expected.length) return resolve(false);
-      resolve(crypto.timingSafeEqual(key, expected));
-    });
-  });
-}
-
-// Extracts "<token>" from "Authorization: Bearer <token>"
-export function parseBearer(header) {
-  const match = String(header || '').match(/^Bearer\s+(.+)$/i);
-  return match ? match[1].trim() : null;
-}
+export {
+  ROLE_RANK,
+  hasBoardRole,
+  makeId,
+  makeToken,
+  hashToken,
+  hashPassword,
+  verifyPassword,
+  parseBearer,
+};
 
 // Middleware 1: verifies Bearer token against sessions table (expires_at stored in ms)
 export async function requireAuth(req, res, next) {
@@ -96,7 +66,7 @@ export function requireBoardRole(minRole) {
       if (!role) {
         return res.status(403).json({ error: 'No access to this board' });
       }
-      if ((ROLE_RANK[role] || 0) < (ROLE_RANK[minRole] || 99)) {
+      if (!hasBoardRole(role, minRole)) {
         return res.status(403).json({ error: `Requires ${minRole} role (yours is ${role})` });
       }
       req.boardRole = role;

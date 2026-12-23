@@ -13,6 +13,15 @@ import {
   requireAuth,
   requireBoardRole,
 } from './auth.js';
+import {
+  ALLOWED_TYPES,
+  ALLOWED_SHARE_ROLES,
+  ROLE_RANK,
+  parseJsonArray,
+  clampCoord,
+  formatUntitledBoardName,
+  shortSnippet,
+} from './helpers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,43 +31,8 @@ const app = express();
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(publicDir));
 
-const ALLOWED_TYPES = new Set(['sticky', 'rect', 'ellipse', 'text', 'connector', 'frame']);
-const ALLOWED_SHARE_ROLES = new Set(['editor', 'commenter', 'viewer']);
-const ROLE_RANK = { viewer: 1, commenter: 2, editor: 3, owner: 4 };
 const USER_COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED', '#0891B2'];
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days in milliseconds
-
-// MariaDB returns JSON columns as strings; MySQL 8 may return parsed arrays
-function parseJsonArray(val) {
-  if (Array.isArray(val)) return val;
-  if (typeof val === 'string') {
-    try {
-      const parsed = JSON.parse(val);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-  return [];
-}
-
-function clampCoord(val, fallback = 80) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(100000, Math.max(-100000, Math.round(n)));
-}
-
-function formatUntitledBoardName(date = new Date()) {
-  const d = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const t = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-  return `Untitled - ${d} ${t}`;
-}
-
-function shortSnippet(text, maxLen = 40) {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!clean) return '';
-  return clean.length > maxLen ? `${clean.slice(0, maxLen)}…` : clean;
-}
 
 // Best-effort private user audit logger — never stores passwords or raw tokens
 async function logUserAudit(userId, boardId, action, details = '') {

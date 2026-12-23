@@ -32,16 +32,26 @@ flowchart LR
 
   subgraph Server["Node.js Express 5 - server"]
     Routes["server.js - Routes REST and Eval"]
-    AuthMW["auth.js - scrypt and RBAC"]
+    AuthMW["auth.js - Auth and RBAC Middleware"]
+    Helpers["helpers.js - Pure Crypto and Utils"]
     DBPool["db.js - mysql2 Pool limit 5"]
     Routes --> AuthMW
+    Routes --> Helpers
+    AuthMW --> Helpers
     AuthMW --> DBPool
     Routes --> DBPool
+  end
+
+  subgraph Tests["Built-in Node Tests - tests"]
+    UnitT["unit.test.js - Pure Helpers"]
+    ApiT["api-rbac.test.js - Live API RBAC"]
+    UnitT --> Helpers
   end
 
   MySQL[("MySQL 8 or MariaDB - 11 tables")]
 
   ApiJS -->|JSON and Bearer token| Routes
+  ApiT -->|HTTP smoke checks| Routes
   DBPool -->|Parameterized SQL| MySQL
 ```
 
@@ -49,12 +59,14 @@ flowchart LR
 
 | Layer | Responsibility | Key Files |
 | --- | --- | --- |
-| **Presentation** | Clean HTML views, shared CSS, `auth-pending` anti-flash guard | `public/*.html`, `public/css/*.css` |
+| **Presentation** | Clean HTML views, shared CSS, `auth-pending` anti-flash guard, Access Denied board state | `public/*.html`, `public/css/*.css` |
 | **Client Helpers** | Unified Bearer API client, confirm modal, Undo/Redo stack, Share modal, shared Activity & Audit drawer | `public/js/api.js`, `confirm.js`, `undo.js`, `share.js`, `logs.js` |
-| **Page Controllers** | Boards Hub (workspaces, Shared with me, templates, one-click create, search, rename/move/delete, My Activity) & Board Canvas (inline rename, infinite drag-to-pan, zoom, drag/resize/edit/color notes) | `public/js/dashboard.js`, `board.js` |
+| **Page Controllers** | Boards Hub (workspaces, Shared with me, templates, one-click create, search, rename/move/delete, My Activity) & Board Canvas (inline rename, Access Denied card, infinite drag-to-pan, zoom, drag/resize/edit/color notes) | `public/js/dashboard.js`, `board.js` |
 | **API & Routing** | Clean page URLs, workspaces CRUD, boards/objects REST CRUD, sharing/invite routes, board activity & private user audit logs, env-gated eval hook | `server/server.js` |
-| **Auth & RBAC** | `scrypt` password hashing, SHA-256 session tokens, per-board role checks | `server/auth.js` |
-| **Persistence** | Pooled MySQL connections (`connectionLimit: 5`), MariaDB/MySQL JSON helper | `server/db.js`, `sql/schema.sql` |
+| **Auth & RBAC** | `requireAuth` and `requireBoardRole` middleware enforcing per-board roles server-side | `server/auth.js` |
+| **Pure Helpers** | Zero-dependency crypto (`scrypt`, SHA-256), role rank math, coordinate clamping, JSON/snippet helpers | `server/helpers.js` |
+| **Persistence** | Pooled MySQL connections (`connectionLimit: 5`), parameterized SQL schema | `server/db.js`, `sql/schema.sql` |
+| **Tests** | Built-in `node --test` unit tests (no DB) and full M1 live API RBAC tests (success + fail cases) | `tests/unit.test.js`, `tests/api-rbac.test.js` |
 
 ---
 
@@ -383,7 +395,7 @@ flowchart TD
 - **XSS defense:** Safe DOM APIs (`textContent` / `.value`), zero `innerHTML` injection of user data.
 - **Open-redirect defense:** `?next=` redirects accept only relative paths starting with `/` (and not `//`).
 - **Server-side RBAC:** Every workspace, board, object, sharing, and log route checks ownership/membership server-side.
-- **Cross-user privacy:** Private workspace names are masked on shared boards; `/api/share/:token` never exposes emails before login; `GET /api/audit-logs` queries strictly `WHERE user_id = req.user.id`.
+- **Cross-user privacy:** Private workspace names are masked on shared boards; `/api/share/:token` never exposes emails before login; `/board/:boardId` shows a generic Access Denied card without leaking board title or contents; `GET /api/audit-logs` queries strictly `WHERE user_id = req.user.id`.
 - **Input clamping:** Dimensions clamped (`w: 140..2000`, `h: 110..2000`), types whitelisted, text capped at 5,000 chars.
 - **Secrets hygiene:** `.env` ignored via `.gitignore`; only `.env.example` committed.
 

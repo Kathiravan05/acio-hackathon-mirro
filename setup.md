@@ -98,14 +98,25 @@ Open **`http://localhost:3000`** in your browser. It opens `/login` cleanly with
    - Click `×` → **Cancel** (no `DELETE`) → click `×` → **Delete Note**.
    - Click **↩ Undo** (`Ctrl+Z`) and **↪ Redo** (`Ctrl+Y`).
 
-6. **Optional: Testing the Eval Hook (M1):**
-   - Temporarily set `ENABLE_EVAL_HOOKS=true` in local `.env` and restart `npm start`.
-   - Run:
+6. **Board Access Denied Check (M1):**
+   - Sign in as a second user and open a board URL you do **not** have access to (`/board/<other_board_id>`).
+   - Confirm a clean **"You don't have access to this board"** card appears with a **Back to Dashboard** button (canvas, Share, Activity, and board title stay hidden).
+   - Sign out and open `/board/<id>` → confirms redirect to `/login?next=/board/<id>`.
+
+7. **Automated Tests (Zero Extra Packages):**
+   - Run the unit tests (no database or server required):
      ```bash
-     curl -X POST http://localhost:3000/api/eval/session
+     npm test
      ```
-   - Confirm it returns `board_id`, `owner_token`, `editor_token`, `commenter_token`, and `viewer_token`.
-   - Set `ENABLE_EVAL_HOOKS=false` back when done!
+     *(Runs all 11 tests in `tests/unit.test.js`.)*
+   - Run the full live API & RBAC test suite (success + fail/error cases for every M1 endpoint):
+     1. Temporarily set `ENABLE_EVAL_HOOKS=true` in local `.env`.
+     2. In **Terminal 1**, start the server: `npm start`
+     3. In **Terminal 2**, run:
+        ```bash
+        npm run test:api
+        ```
+     4. Stop the server (`Ctrl + C`) and set `ENABLE_EVAL_HOOKS=false` back when done!
 
 ---
 
@@ -114,7 +125,7 @@ Open **`http://localhost:3000`** in your browser. It opens `/login` cleanly with
 1. On your computer, check `git status` (confirm `.env` is **not** listed), then commit and push:
    ```bash
    git add .
-   git commit -m "M1 complete: workspaces, move board, shared-by details, milestone docs"
+   git commit -m "M1 complete: workspaces, shared-by, access denied state, automated tests, docs"
    git push
    ```
 2. On your server, pull the latest code and install production dependencies:

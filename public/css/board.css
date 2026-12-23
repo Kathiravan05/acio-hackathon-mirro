@@ -404,3 +404,50 @@ body.board-page {
   color: #64748b;
 }
 
+/* Access Denied state */
+.access-denied {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #f8fafc;
+  z-index: 40;
+}
+
+.access-denied[hidden] {
+  display: none;
+}
+
+.access-denied-card {
+  max-width: 420px;
+  width: 100%;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 28px 24px;
+  text-align: center;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+}
+
+.access-denied-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.access-denied-text {
+  margin: 10px 0 20px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.access-denied-btn {
+  display: inline-flex;
+  text-decoration: none;
+}
+
+

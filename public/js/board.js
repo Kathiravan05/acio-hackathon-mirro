@@ -623,16 +623,34 @@ boardTitleInput.addEventListener('keydown', (e) => {
   }
 });
 
+function showAccessDenied() {
+  document.title = 'Access Denied — Mirro';
+  boardTitleInput.value = 'Board unavailable';
+  boardTitleInput.readOnly = true;
+  roleBadgeEl.textContent = '';
+  addStickyBtn.style.display = 'none';
+  undoBtn.style.display = 'none';
+  redoBtn.style.display = 'none';
+  activityBtn.style.display = 'none';
+  shareBtn.style.display = 'none';
+  canvasEl.style.display = 'none';
+  const zoomBar = document.querySelector('.zoom-controls');
+  if (zoomBar) zoomBar.style.display = 'none';
+  const deniedEl = document.getElementById('accessDenied');
+  if (deniedEl) deniedEl.hidden = false;
+  document.body.classList.remove('auth-pending');
+}
+
 async function init() {
   if (!getToken()) {
-    window.location.href = '/login';
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
     return;
   }
   try {
     const me = await api('/api/auth/me');
     const board = (me.boards || []).find((b) => String(b.id) === String(boardId));
     if (!board) {
-      window.location.href = '/dashboard';
+      showAccessDenied();
       return;
     }
 
@@ -668,7 +686,11 @@ async function init() {
   } catch (err) {
     if (err.status === 401) {
       clearToken();
-      window.location.href = '/login';
+      window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+      return;
+    }
+    if (err.status === 403 || err.status === 404) {
+      showAccessDenied();
       return;
     }
     document.body.classList.remove('auth-pending');

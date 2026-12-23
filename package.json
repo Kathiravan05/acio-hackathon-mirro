@@ -6,7 +6,9 @@
   "main": "server/server.js",
   "scripts": {
     "start": "node --max-old-space-size=256 server/server.js",
-    "start:lowmem": "node --max-old-space-size=160 server/server.js"
+    "start:lowmem": "node --max-old-space-size=160 server/server.js",
+	"test": "node --test tests/unit.test.js",
+    "test:api": "node --test tests/api-rbac.test.js"
   },
   "keywords": [],
   "author": "",

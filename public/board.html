@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/css/board.css" />
   <script>
     if (!sessionStorage.getItem('mirro_token')) {
-      window.location.replace('/login');
+      window.location.replace('/login?next=' + encodeURIComponent(window.location.pathname));
     }
   </script>
 </head>
@@ -46,6 +46,15 @@
       <button type="button" id="zoomInBtn" class="zoom-btn" title="Zoom in (Ctrl++)">+</button>
       <button type="button" id="zoomFitBtn" class="zoom-btn zoom-fit" title="Fit all notes on screen">Fit</button>
     </div>
+    <section id="accessDenied" class="access-denied" hidden aria-live="polite">
+      <div class="access-denied-card">
+        <h1 class="access-denied-title">You don't have access to this board</h1>
+        <p class="access-denied-text">
+          This board may be private, deleted, or your access was removed. Ask the owner to share it with you or send an invite link.
+        </p>
+        <a href="/dashboard" class="btn-primary access-denied-btn">← Back to Dashboard</a>
+      </div>
+    </section>
   </main>
 
   <div id="toast" class="toast"></div>
