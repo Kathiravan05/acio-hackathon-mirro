@@ -1,11 +1,12 @@
 {
   "name": "acio-hackathon-mirro",
   "version": "1.0.0",
-  "description": "",
+  "description": "Mirro collaborative whiteboard (HTML + CSS + JS + Express 5 + MySQL)",
   "type": "module",
   "main": "server/server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node --max-old-space-size=256 server/server.js",
+    "start:lowmem": "node --max-old-space-size=160 server/server.js"
   },
   "keywords": [],
   "author": "",

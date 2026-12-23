@@ -37,6 +37,7 @@ function getActionBadge(action) {
   const prefix = String(action || '').split('.')[0];
   const map = {
     auth: { label: 'Account', color: '#4f46e5' },
+    workspace: { label: 'Workspace', color: '#0f766e' },
     board: { label: 'Board', color: '#0284c7' },
     object: { label: 'Note', color: '#d97706' },
     member: { label: 'Member', color: '#059669' },

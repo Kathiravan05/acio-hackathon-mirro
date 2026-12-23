@@ -1,4 +1,4 @@
-// Reusable Share Modal controller for board collaboration (Release 2).
+// Reusable Share Modal controller for board collaboration (M1).
 // Uses api.js and confirm.js; renders strictly with textContent/value (zero innerHTML for user data).
 
 async function openShareModal({ boardId, boardName, onToast = () => {} }) {

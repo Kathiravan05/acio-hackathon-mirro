@@ -640,6 +640,12 @@ async function init() {
     boardTitleInput.value = board.name;
     document.title = `${board.name} — Mirro`;
     roleBadgeEl.textContent = board.role;
+    if (board.role !== 'owner' && board.sharedByName) {
+      const emailPart = board.sharedByEmail ? ` (${board.sharedByEmail})` : '';
+      roleBadgeEl.title = `Shared by ${board.sharedByName}${emailPart}`;
+    } else {
+      roleBadgeEl.title = '';
+    }
     isOwner = board.role === 'owner';
     boardTitleInput.readOnly = !isOwner;
     boardTitleInput.title = isOwner ? 'Click to rename board' : 'Only the owner can rename this board';

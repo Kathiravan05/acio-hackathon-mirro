@@ -5,13 +5,20 @@ const userNameEl = document.getElementById('userName');
 const myActivityBtn = document.getElementById('myActivityBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 const createBoardBtn = document.getElementById('createBoardBtn');
+const workspacesBar = document.getElementById('workspacesBar');
+const newWorkspaceBtn = document.getElementById('newWorkspaceBtn');
+const renameWorkspaceBtn = document.getElementById('renameWorkspaceBtn');
+const deleteWorkspaceBtn = document.getElementById('deleteWorkspaceBtn');
+const boardsHeading = document.getElementById('boardsHeading');
 const templatesGrid = document.getElementById('templatesGrid');
 const boardsGrid = document.getElementById('boardsGrid');
 const boardCountEl = document.getElementById('boardCount');
 const searchInput = document.getElementById('searchInput');
 const toastEl = document.getElementById('toast');
 
+let allWorkspaces = [];
 let allBoards = [];
+let activeFilter = sessionStorage.getItem('mirro_workspace') || 'all'; // 'all' | 'shared' | workspaceId
 let currentUserName = '';
 let creating = false;
 let toastTimer = null;
@@ -29,7 +36,7 @@ function formatUntitledBoardName(date = new Date()) {
   return `Untitled - ${d} ${t}`;
 }
 
-function renameDialog(currentName) {
+function textPromptDialog({ titleText, hintText, initialValue = '', placeholder = '', saveLabel = 'Save', allowEmpty = false, emptyFallback = () => '' }) {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'confirm-overlay';
@@ -39,20 +46,20 @@ function renameDialog(currentName) {
 
     const title = document.createElement('h3');
     title.className = 'confirm-title';
-    title.textContent = 'Rename board';
+    title.textContent = titleText;
 
     const hint = document.createElement('p');
     hint.className = 'confirm-message';
     hint.style.marginBottom = '12px';
-    hint.textContent = 'Leave blank to use "Untitled" with the current date and time.';
+    hint.textContent = hintText;
 
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'form-input';
     input.maxLength = 120;
-    input.value = currentName || '';
-    input.placeholder = 'Board name...';
-    input.setAttribute('aria-label', 'Board name');
+    input.value = initialValue;
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', titleText);
     input.style.marginBottom = '18px';
 
     const actions = document.createElement('div');
@@ -66,7 +73,7 @@ function renameDialog(currentName) {
     const saveBtn = document.createElement('button');
     saveBtn.type = 'submit';
     saveBtn.className = 'btn-primary';
-    saveBtn.textContent = 'Save Name';
+    saveBtn.textContent = saveLabel;
 
     actions.append(cancelBtn, saveBtn);
     card.append(title, hint, input, actions);
@@ -89,7 +96,12 @@ function renameDialog(currentName) {
     });
     card.addEventListener('submit', (e) => {
       e.preventDefault();
-      close(input.value.trim() || formatUntitledBoardName());
+      const val = input.value.trim();
+      if (!val && !allowEmpty) {
+        input.focus();
+        return;
+      }
+      close(val || emptyFallback());
     });
     document.addEventListener('keydown', onKeyDown);
 
@@ -98,13 +110,153 @@ function renameDialog(currentName) {
   });
 }
 
+function renameDialog(currentName) {
+  return textPromptDialog({
+    titleText: 'Rename board',
+    hintText: 'Leave blank to use "Untitled" with the current date and time.',
+    initialValue: currentName || '',
+    placeholder: 'Board name...',
+    saveLabel: 'Save Name',
+    allowEmpty: true,
+    emptyFallback: formatUntitledBoardName,
+  });
+}
+
+function moveBoardDialog(board) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'confirm-overlay';
+
+    const card = document.createElement('form');
+    card.className = 'confirm-card';
+
+    const title = document.createElement('h3');
+    title.className = 'confirm-title';
+    title.textContent = `Move "${board.name}"`;
+
+    const hint = document.createElement('p');
+    hint.className = 'confirm-message';
+    hint.style.marginBottom = '12px';
+    hint.textContent = 'Choose which workspace should hold this board.';
+
+    const select = document.createElement('select');
+    select.className = 'form-input';
+    select.setAttribute('aria-label', 'Target workspace');
+    select.style.marginBottom = '18px';
+
+    for (const ws of allWorkspaces) {
+      const opt = document.createElement('option');
+      opt.value = ws.id;
+      opt.textContent = ws.name;
+      if (ws.id === board.workspaceId) opt.selected = true;
+      select.appendChild(opt);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'confirm-actions';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn-outline';
+    cancelBtn.textContent = 'Cancel';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'submit';
+    saveBtn.className = 'btn-primary';
+    saveBtn.textContent = 'Move Board';
+
+    actions.append(cancelBtn, saveBtn);
+    card.append(title, hint, select, actions);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+
+    const close = (value) => {
+      document.removeEventListener('keydown', onKeyDown);
+      overlay.remove();
+      resolve(value);
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') close(null);
+    };
+
+    cancelBtn.addEventListener('click', () => close(null));
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) close(null);
+    });
+    card.addEventListener('submit', (e) => {
+      e.preventDefault();
+      close(select.value || null);
+    });
+    document.addEventListener('keydown', onKeyDown);
+
+    select.focus();
+  });
+}
+
+function getActiveWorkspace() {
+  return allWorkspaces.find((w) => w.id === activeFilter) || null;
+}
+
+function setActiveFilter(next) {
+  activeFilter = next;
+  sessionStorage.setItem('mirro_workspace', next);
+  renderWorkspaces();
+  renderBoards();
+}
+
+function renderWorkspaces() {
+  if (activeFilter !== 'all' && activeFilter !== 'shared' && !getActiveWorkspace()) {
+    activeFilter = 'all';
+    sessionStorage.setItem('mirro_workspace', 'all');
+  }
+
+  workspacesBar.innerHTML = '';
+
+  const makeTab = (id, label, count) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `ws-tab${activeFilter === id ? ' active' : ''}`;
+
+    const text = document.createElement('span');
+    text.textContent = label;
+
+    const badge = document.createElement('span');
+    badge.className = 'ws-count';
+    badge.textContent = String(count);
+
+    btn.append(text, badge);
+    btn.addEventListener('click', () => setActiveFilter(id));
+    return btn;
+  };
+
+  workspacesBar.appendChild(makeTab('all', 'All Boards', allBoards.length));
+
+  for (const ws of allWorkspaces) {
+    const count = allBoards.filter((b) => b.workspaceId === ws.id).length;
+    workspacesBar.appendChild(makeTab(ws.id, ws.name, count));
+  }
+
+  const sharedCount = allBoards.filter((b) => b.role !== 'owner').length;
+  workspacesBar.appendChild(makeTab('shared', 'Shared with me', sharedCount));
+
+  const activeWs = getActiveWorkspace();
+  const canManageWs = Boolean(activeWs && activeWs.role === 'owner');
+  const ownedCount = allWorkspaces.filter((w) => w.role === 'owner').length;
+  renameWorkspaceBtn.hidden = !canManageWs;
+  deleteWorkspaceBtn.hidden = !(canManageWs && ownedCount > 1);
+}
+
 async function createBoard(name, templateId = null, isNewBlank = false) {
   if (creating) return;
   creating = true;
   createBoardBtn.disabled = true;
   try {
+    const activeWs = getActiveWorkspace();
+    const targetWsId = activeWs ? activeWs.id : allWorkspaces[0]?.id;
     const payload = { name: (name || '').trim() || formatUntitledBoardName() };
     if (templateId) payload.templateId = templateId;
+    if (targetWsId) payload.workspaceId = targetWsId;
     const res = await api('/api/boards', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -163,7 +315,22 @@ function renderTemplates(templates) {
 
 function renderBoards() {
   const query = searchInput.value.trim().toLowerCase();
-  const filtered = allBoards.filter((b) => String(b.name || '').toLowerCase().includes(query));
+  const activeWs = getActiveWorkspace();
+
+  if (activeFilter === 'shared') {
+    boardsHeading.textContent = 'Shared with me';
+  } else if (activeWs) {
+    boardsHeading.textContent = activeWs.name;
+  } else {
+    boardsHeading.textContent = 'All Boards';
+  }
+
+  const filtered = allBoards.filter((b) => {
+    if (activeFilter === 'shared' && b.role === 'owner') return false;
+    if (activeWs && b.workspaceId !== activeWs.id) return false;
+    return String(b.name || '').toLowerCase().includes(query);
+  });
+
   boardCountEl.textContent = String(filtered.length);
   boardsGrid.innerHTML = '';
 
@@ -172,7 +339,9 @@ function renderBoards() {
     empty.className = 'hub-empty';
     empty.textContent = query
       ? 'No boards match your filter.'
-      : 'You have no boards yet. Create a blank board or pick a template above.';
+      : activeFilter === 'shared'
+        ? 'No boards have been shared with you yet.'
+        : 'No boards in this workspace yet. Create a blank board or pick a template above.';
     boardsGrid.appendChild(empty);
     return;
   }
@@ -192,6 +361,23 @@ function renderBoards() {
     const count = Number(board.objectCount || 0);
     meta.textContent = `${board.role} · ${count} ${count === 1 ? 'note' : 'notes'}`;
     top.append(title, meta);
+
+    if (board.role !== 'owner' && board.sharedByName) {
+      const sharedMeta = document.createElement('div');
+      sharedMeta.className = 'shared-by-meta';
+      sharedMeta.textContent = `Shared by ${board.sharedByName}`;
+      if (board.sharedByEmail) {
+        sharedMeta.title = board.sharedByEmail;
+      }
+      top.appendChild(sharedMeta);
+    }
+
+    if (activeFilter === 'all' && board.workspaceName) {
+      const wsTag = document.createElement('span');
+      wsTag.className = 'ws-badge';
+      wsTag.textContent = board.workspaceName;
+      top.appendChild(wsTag);
+    }
 
     const footer = document.createElement('div');
     footer.className = 'card-footer';
@@ -229,6 +415,35 @@ function renderBoards() {
       });
       actions.appendChild(renameBtn);
 
+      if (allWorkspaces.length > 1) {
+        const moveBtn = document.createElement('button');
+        moveBtn.type = 'button';
+        moveBtn.className = 'btn-ghost';
+        moveBtn.textContent = 'Move';
+        moveBtn.addEventListener('click', async () => {
+          const targetWsId = await moveBoardDialog(board);
+          if (!targetWsId || targetWsId === board.workspaceId) return;
+
+          try {
+            const res = await api(`/api/boards/${encodeURIComponent(board.id)}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ workspaceId: targetWsId }),
+            });
+            board.workspaceId = res.board?.workspaceId || targetWsId;
+            board.workspaceName = res.board?.workspaceName
+              || allWorkspaces.find((w) => w.id === targetWsId)?.name
+              || '';
+            board.updatedAt = new Date().toISOString();
+            renderWorkspaces();
+            renderBoards();
+            showToast(`Moved to "${board.workspaceName}".`);
+          } catch (err) {
+            showToast(err.message || 'Could not move board');
+          }
+        });
+        actions.appendChild(moveBtn);
+      }
+
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'btn-danger-ghost';
@@ -244,6 +459,7 @@ function renderBoards() {
         try {
           await api(`/api/boards/${encodeURIComponent(board.id)}`, { method: 'DELETE' });
           allBoards = allBoards.filter((b) => b.id !== board.id);
+          renderWorkspaces();
           renderBoards();
           showToast('Board deleted.');
         } catch (err) {
@@ -268,6 +484,85 @@ function renderBoards() {
 
 createBoardBtn.addEventListener('click', () => {
   createBoard(formatUntitledBoardName(), null, true);
+});
+
+newWorkspaceBtn.addEventListener('click', async () => {
+  const name = await textPromptDialog({
+    titleText: 'New workspace',
+    hintText: 'Group related boards together (for example, Design Team or College Project).',
+    placeholder: 'Workspace name...',
+    saveLabel: 'Create Workspace',
+  });
+  if (!name) return;
+
+  try {
+    const res = await api('/api/workspaces', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+    allWorkspaces.push(res.workspace);
+    setActiveFilter(res.workspace.id);
+    showToast(`Workspace "${res.workspace.name}" created.`);
+  } catch (err) {
+    showToast(err.message || 'Could not create workspace');
+  }
+});
+
+renameWorkspaceBtn.addEventListener('click', async () => {
+  const ws = getActiveWorkspace();
+  if (!ws) return;
+  const nextName = await textPromptDialog({
+    titleText: 'Rename workspace',
+    hintText: 'Choose a new name for this workspace.',
+    initialValue: ws.name,
+    placeholder: 'Workspace name...',
+    saveLabel: 'Save Name',
+  });
+  if (!nextName || nextName === ws.name) return;
+
+  try {
+    const res = await api(`/api/workspaces/${encodeURIComponent(ws.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name: nextName }),
+    });
+    ws.name = res.workspace?.name || nextName;
+    allBoards.forEach((b) => {
+      if (b.workspaceId === ws.id) b.workspaceName = ws.name;
+    });
+    renderWorkspaces();
+    renderBoards();
+    showToast('Workspace renamed.');
+  } catch (err) {
+    showToast(err.message || 'Could not rename workspace');
+  }
+});
+
+deleteWorkspaceBtn.addEventListener('click', async () => {
+  const ws = getActiveWorkspace();
+  if (!ws) return;
+  const ok = await confirmDialog({
+    title: `Delete "${ws.name}"?`,
+    message: 'Boards inside this workspace will safely move to another workspace instead of being deleted.',
+    confirmText: 'Delete Workspace',
+  });
+  if (!ok) return;
+
+  try {
+    const res = await api(`/api/workspaces/${encodeURIComponent(ws.id)}`, { method: 'DELETE' });
+    const fallbackId = res.fallbackWorkspaceId;
+    const fallbackWs = allWorkspaces.find((w) => w.id === fallbackId);
+    allWorkspaces = allWorkspaces.filter((w) => w.id !== ws.id);
+    allBoards.forEach((b) => {
+      if (b.workspaceId === ws.id) {
+        b.workspaceId = fallbackId;
+        b.workspaceName = fallbackWs?.name || '';
+      }
+    });
+    setActiveFilter(fallbackId || 'all');
+    showToast('Workspace deleted.');
+  } catch (err) {
+    showToast(err.message || 'Could not delete workspace');
+  }
 });
 
 searchInput.addEventListener('input', renderBoards);
@@ -300,7 +595,9 @@ async function init() {
     document.body.classList.remove('auth-pending');
     currentUserName = me.user.name || me.user.email || '';
     userNameEl.textContent = `${me.user.name} (${me.user.email})`;
+    allWorkspaces = me.workspaces || [];
     allBoards = me.boards || [];
+    renderWorkspaces();
     renderBoards();
 
     try {

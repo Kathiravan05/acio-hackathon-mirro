@@ -1,4 +1,4 @@
--- Mirro MySQL Schema (Compatible with MySQL 8+ and MariaDB on alwaysdata)
+-- Mirro MySQL Schema (Compatible with MySQL 8+ and MariaDB)
 -- Every column here matches server/auth.js and server/server.js exactly.
 
 CREATE TABLE IF NOT EXISTS users (
@@ -19,22 +19,43 @@ CREATE TABLE IF NOT EXISTS sessions (
   CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS boards (
+CREATE TABLE IF NOT EXISTS workspaces (
   id VARCHAR(64) PRIMARY KEY,
   name VARCHAR(120) NOT NULL,
   owner_id VARCHAR(64) NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_workspaces_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS workspace_members (
+  workspace_id VARCHAR(64) NOT NULL,
+  user_id VARCHAR(64) NOT NULL,
+  role ENUM('owner', 'member') NOT NULL DEFAULT 'member',
+  PRIMARY KEY (workspace_id, user_id),
+  CONSTRAINT fk_wsm_workspace FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+  CONSTRAINT fk_wsm_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS boards (
+  id VARCHAR(64) PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  owner_id VARCHAR(64) NOT NULL,
+  workspace_id VARCHAR(64) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_boards_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+  CONSTRAINT fk_boards_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_boards_workspace FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS board_members (
   board_id VARCHAR(64) NOT NULL,
   user_id VARCHAR(64) NOT NULL,
   role ENUM('owner', 'editor', 'commenter', 'viewer') NOT NULL DEFAULT 'viewer',
+  invited_by VARCHAR(64) NULL,
   PRIMARY KEY (board_id, user_id),
   CONSTRAINT fk_members_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,
-  CONSTRAINT fk_members_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  CONSTRAINT fk_members_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_members_inviter FOREIGN KEY (invited_by) REFERENCES users(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS board_objects (
@@ -135,9 +156,3 @@ CREATE TABLE IF NOT EXISTS user_audit_logs (
   CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_audit_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE SET NULL
 );
-
--- If upgrading an OLD database missing created_at on board_objects, run manually:
--- ALTER TABLE board_objects ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
--- ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) NOT NULL;
-
-

@@ -28,7 +28,7 @@ const ROLE_RANK = { viewer: 1, commenter: 2, editor: 3, owner: 4 };
 const USER_COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED', '#0891B2'];
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days in milliseconds
 
-// MariaDB on alwaysdata returns JSON columns as strings; MySQL 8 may return parsed arrays
+// MariaDB returns JSON columns as strings; MySQL 8 may return parsed arrays
 function parseJsonArray(val) {
   if (Array.isArray(val)) return val;
   if (typeof val === 'string') {
@@ -157,6 +157,7 @@ app.post(
       'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
       [tokenHash, userId, expiresAt],
     );
+    await ensureDefaultWorkspace(userId);
     await logUserAudit(userId, null, 'auth.signup', `Signed up (${email})`);
 
     res.status(201).json({
@@ -219,20 +220,80 @@ app.post(
   }),
 );
 
+async function listUserWorkspaces(userId) {
+  const [workspaces] = await pool.query(
+    `SELECT
+       w.id,
+       w.name,
+       w.owner_id AS ownerId,
+       wm.role,
+       w.created_at AS createdAt,
+       (
+         SELECT COUNT(*)
+         FROM boards b
+         INNER JOIN board_members bm ON bm.board_id = b.id
+         WHERE b.workspace_id = w.id AND bm.user_id = ?
+       ) AS boardCount
+     FROM workspaces w
+     INNER JOIN workspace_members wm ON wm.workspace_id = w.id
+     WHERE wm.user_id = ?
+     ORDER BY w.created_at ASC, w.name ASC`,
+    [userId, userId],
+  );
+  return workspaces;
+}
+
+// Ensures every user has at least one workspace and backfills older unassigned boards they own
+async function ensureDefaultWorkspace(userId) {
+  let workspaces = await listUserWorkspaces(userId);
+  if (workspaces.length === 0) {
+    const wsId = makeId('ws');
+    await pool.query(
+      'INSERT INTO workspaces (id, name, owner_id) VALUES (?, ?, ?)',
+      [wsId, 'Personal', userId],
+    );
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'owner')",
+      [wsId, userId],
+    );
+    await pool.query(
+      'UPDATE boards SET workspace_id = ? WHERE owner_id = ? AND workspace_id IS NULL',
+      [wsId, userId],
+    );
+    workspaces = await listUserWorkspaces(userId);
+  } else {
+    await pool.query(
+      'UPDATE boards SET workspace_id = ? WHERE owner_id = ? AND workspace_id IS NULL',
+      [workspaces[0].id, userId],
+    );
+  }
+  return workspaces;
+}
+
 async function listUserBoards(userId) {
   const [boards] = await pool.query(
     `SELECT
        b.id,
        b.name,
+       CASE WHEN wm.user_id IS NOT NULL THEN b.workspace_id ELSE NULL END AS workspaceId,
+       CASE WHEN wm.user_id IS NOT NULL THEN w.name ELSE NULL END AS workspaceName,
        b.created_at AS createdAt,
        b.updated_at AS updatedAt,
        bm.role,
+       owner.name AS ownerName,
+       owner.email AS ownerEmail,
+       COALESCE(inv.name, owner.name) AS sharedByName,
+       COALESCE(inv.email, owner.email) AS sharedByEmail,
        (SELECT COUNT(*) FROM board_objects bo WHERE bo.board_id = b.id) AS objectCount
      FROM boards b
      INNER JOIN board_members bm ON bm.board_id = b.id
+     LEFT JOIN workspaces w ON w.id = b.workspace_id
+     LEFT JOIN workspace_members wm ON wm.workspace_id = b.workspace_id AND wm.user_id = ?
+     LEFT JOIN users owner ON owner.id = b.owner_id
+     LEFT JOIN users inv ON inv.id = bm.invited_by
      WHERE bm.user_id = ?
      ORDER BY b.updated_at DESC`,
-    [userId],
+    [userId, userId],
   );
   return boards;
 }
@@ -241,8 +302,142 @@ app.get(
   '/api/auth/me',
   requireAuth,
   asyncHandler(async (req, res) => {
+    const workspaces = await ensureDefaultWorkspace(req.user.id);
     const boards = await listUserBoards(req.user.id);
-    res.json({ user: req.user, boards });
+    res.json({ user: req.user, workspaces, boards });
+  }),
+);
+
+// ==========================================
+// WORKSPACES CRUD (M1 completion)
+// ==========================================
+app.get(
+  '/api/workspaces',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const workspaces = await ensureDefaultWorkspace(req.user.id);
+    res.json({ workspaces });
+  }),
+);
+
+app.post(
+  '/api/workspaces',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const name = String(req.body?.name || '').trim().slice(0, 120);
+    if (!name) {
+      return res.status(400).json({ error: 'Workspace name is required.' });
+    }
+
+    const wsId = makeId('ws');
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query(
+        'INSERT INTO workspaces (id, name, owner_id) VALUES (?, ?, ?)',
+        [wsId, name, req.user.id],
+      );
+      await conn.query(
+        "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'owner')",
+        [wsId, req.user.id],
+      );
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+
+    await logUserAudit(req.user.id, null, 'workspace.created', `Created workspace "${name}"`);
+    res.status(201).json({
+      workspace: { id: wsId, name, ownerId: req.user.id, role: 'owner', boardCount: 0 },
+    });
+  }),
+);
+
+app.patch(
+  '/api/workspaces/:workspaceId',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const { workspaceId } = req.params;
+    const name = String(req.body?.name || '').trim().slice(0, 120);
+    if (!name) {
+      return res.status(400).json({ error: 'Workspace name is required.' });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT w.name, wm.role
+       FROM workspaces w
+       INNER JOIN workspace_members wm ON wm.workspace_id = w.id
+       WHERE w.id = ? AND wm.user_id = ?`,
+      [workspaceId, req.user.id],
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Workspace not found.' });
+    }
+    if (rows[0].role !== 'owner') {
+      return res.status(403).json({ error: 'Only the workspace owner can rename it.' });
+    }
+
+    const oldName = rows[0].name;
+    await pool.query('UPDATE workspaces SET name = ? WHERE id = ?', [name, workspaceId]);
+    if (oldName !== name) {
+      await logUserAudit(
+        req.user.id,
+        null,
+        'workspace.renamed',
+        `Renamed workspace from "${oldName}" to "${name}"`,
+      );
+    }
+    res.json({ ok: true, workspace: { id: workspaceId, name } });
+  }),
+);
+
+app.delete(
+  '/api/workspaces/:workspaceId',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const { workspaceId } = req.params;
+    const workspaces = await ensureDefaultWorkspace(req.user.id);
+    const target = workspaces.find((w) => w.id === workspaceId);
+    if (!target) {
+      return res.status(404).json({ error: 'Workspace not found.' });
+    }
+    if (target.role !== 'owner') {
+      return res.status(403).json({ error: 'Only the workspace owner can delete it.' });
+    }
+    const ownedOthers = workspaces.filter((w) => w.id !== workspaceId && w.role === 'owner');
+    if (ownedOthers.length === 0) {
+      return res.status(400).json({ error: 'You must keep at least one workspace.' });
+    }
+
+    const fallbackWorkspaceId = ownedOthers[0].id;
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      // Safely move boards into the user's remaining workspace instead of deleting them
+      await conn.query(
+        'UPDATE boards SET workspace_id = ? WHERE workspace_id = ?',
+        [fallbackWorkspaceId, workspaceId],
+      );
+      await conn.query('DELETE FROM workspace_members WHERE workspace_id = ?', [workspaceId]);
+      await conn.query('DELETE FROM workspaces WHERE id = ?', [workspaceId]);
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+
+    await logUserAudit(
+      req.user.id,
+      null,
+      'workspace.deleted',
+      `Deleted workspace "${target.name}" (boards moved to "${ownedOthers[0].name}")`,
+    );
+    res.json({ ok: true, fallbackWorkspaceId });
   }),
 );
 
@@ -281,6 +476,20 @@ app.post(
   asyncHandler(async (req, res) => {
     const rawName = String(req.body?.name || '').trim();
     const templateId = req.body?.templateId ? String(req.body.templateId).trim() : null;
+    const requestedWsId = req.body?.workspaceId ? String(req.body.workspaceId).trim() : null;
+
+    const userWorkspaces = await ensureDefaultWorkspace(req.user.id);
+    let workspaceId = userWorkspaces[0].id;
+    let workspaceName = userWorkspaces[0].name;
+
+    if (requestedWsId) {
+      const match = userWorkspaces.find((w) => w.id === requestedWsId);
+      if (!match) {
+        return res.status(403).json({ error: 'You do not have access to that workspace.' });
+      }
+      workspaceId = match.id;
+      workspaceName = match.name;
+    }
 
     let templateObjects = [];
     let defaultName = formatUntitledBoardName();
@@ -305,8 +514,8 @@ app.post(
 
       const boardId = makeId('b');
       await conn.query(
-        'INSERT INTO boards (id, name, owner_id) VALUES (?, ?, ?)',
-        [boardId, name, req.user.id],
+        'INSERT INTO boards (id, name, owner_id, workspace_id) VALUES (?, ?, ?, ?)',
+        [boardId, name, req.user.id, workspaceId],
       );
       await conn.query(
         "INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, 'owner')",
@@ -343,7 +552,14 @@ app.post(
           : `Created board "${name}"`,
       );
       res.status(201).json({
-        board: { id: boardId, name, role: 'owner', objectCount: templateObjects.length },
+        board: {
+          id: boardId,
+          name,
+          workspaceId,
+          workspaceName,
+          role: 'owner',
+          objectCount: templateObjects.length,
+        },
       });
     } catch (err) {
       await conn.rollback();
@@ -360,23 +576,73 @@ app.patch(
   requireBoardRole('owner'),
   asyncHandler(async (req, res) => {
     const { boardId } = req.params;
-    const rawName = String(req.body?.name ?? '').trim();
-    const name = (rawName || formatUntitledBoardName()).slice(0, 120);
-
-    const [existing] = await pool.query('SELECT name FROM boards WHERE id = ?', [boardId]);
+    const [existing] = await pool.query(
+      `SELECT b.name, b.workspace_id AS workspaceId, w.name AS workspaceName
+       FROM boards b
+       LEFT JOIN workspaces w ON w.id = b.workspace_id
+       WHERE b.id = ?`,
+      [boardId],
+    );
     if (existing.length === 0) {
       return res.status(404).json({ error: 'Board not found.' });
     }
     const oldName = existing[0].name;
+    const oldWorkspaceName = existing[0].workspaceName || 'Unassigned';
+    let nextName = oldName;
+    let nextWorkspaceId = existing[0].workspaceId;
+    let nextWorkspaceName = existing[0].workspaceName || null;
+    const updates = [];
+    const values = [];
 
-    await pool.query(
-      'UPDATE boards SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-      [name, boardId],
-    );
-    if (oldName !== name) {
-      await logActivity(boardId, req.user.id, 'board.renamed', `Renamed board from "${oldName}" to "${name}"`);
+    if (req.body?.name !== undefined) {
+      const rawName = String(req.body.name ?? '').trim();
+      nextName = (rawName || formatUntitledBoardName()).slice(0, 120);
+      updates.push('name = ?');
+      values.push(nextName);
     }
-    res.json({ ok: true, board: { id: boardId, name } });
+
+    if (req.body?.workspaceId !== undefined) {
+      const requestedWsId = String(req.body.workspaceId || '').trim();
+      const [wsRows] = await pool.query(
+        `SELECT wm.workspace_id, w.name
+         FROM workspace_members wm
+         INNER JOIN workspaces w ON w.id = wm.workspace_id
+         WHERE wm.workspace_id = ? AND wm.user_id = ?`,
+        [requestedWsId, req.user.id],
+      );
+      if (wsRows.length === 0) {
+        return res.status(403).json({ error: 'You do not have access to that workspace.' });
+      }
+      nextWorkspaceId = requestedWsId;
+      nextWorkspaceName = wsRows[0].name;
+      updates.push('workspace_id = ?');
+      values.push(nextWorkspaceId);
+    }
+
+    if (updates.length === 0) {
+      return res.status(400).json({ error: 'No valid fields to update.' });
+    }
+
+    values.push(boardId);
+    await pool.query(
+      `UPDATE boards SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      values,
+    );
+    if (oldName !== nextName) {
+      await logActivity(boardId, req.user.id, 'board.renamed', `Renamed board from "${oldName}" to "${nextName}"`);
+    }
+    if (existing[0].workspaceId !== nextWorkspaceId) {
+      await logActivity(
+        boardId,
+        req.user.id,
+        'board.moved',
+        `Moved board "${nextName}" from "${oldWorkspaceName}" to "${nextWorkspaceName}"`,
+      );
+    }
+    res.json({
+      ok: true,
+      board: { id: boardId, name: nextName, workspaceId: nextWorkspaceId, workspaceName: nextWorkspaceName },
+    });
   }),
 );
 
@@ -573,7 +839,7 @@ app.delete(
 );
 
 // ==========================================
-// SHARING, MEMBERS & INVITE LINKS (Release 2)
+// SHARING, MEMBERS & INVITE LINKS (M1)
 // ==========================================
 async function listBoardMembers(boardId) {
   const [members] = await pool.query(
@@ -640,10 +906,12 @@ app.post(
     }
 
     await pool.query(
-      `INSERT INTO board_members (board_id, user_id, role)
-       VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE role = VALUES(role)`,
-      [boardId, targetUserId, role],
+      `INSERT INTO board_members (board_id, user_id, role, invited_by)
+       VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         role = VALUES(role),
+         invited_by = COALESCE(invited_by, VALUES(invited_by))`,
+      [boardId, targetUserId, role, req.user.id],
     );
 
     await logActivity(
@@ -748,9 +1016,15 @@ app.get(
   '/api/share/:token',
   asyncHandler(async (req, res) => {
     const [rows] = await pool.query(
-      `SELECT sl.board_id AS boardId, sl.role, sl.expires_at AS expiresAt, b.name AS boardName
+      `SELECT
+         sl.board_id AS boardId,
+         sl.role,
+         sl.expires_at AS expiresAt,
+         b.name AS boardName,
+         u.name AS sharedByName
        FROM share_links sl
        INNER JOIN boards b ON b.id = sl.board_id
+       LEFT JOIN users u ON u.id = sl.created_by
        WHERE sl.token = ?`,
       [req.params.token],
     );
@@ -762,6 +1036,7 @@ app.get(
       boardName: link.boardName,
       role: link.role,
       expiresAt: link.expiresAt,
+      sharedByName: link.sharedByName || null,
     });
   }),
 );
@@ -772,7 +1047,7 @@ app.post(
   requireAuth,
   asyncHandler(async (req, res) => {
     const [rows] = await pool.query(
-      'SELECT board_id AS boardId, role, expires_at AS expiresAt FROM share_links WHERE token = ?',
+      'SELECT board_id AS boardId, role, created_by AS createdBy, expires_at AS expiresAt FROM share_links WHERE token = ?',
       [req.params.token],
     );
     const link = rows[0];
@@ -791,8 +1066,8 @@ app.post(
       finalRole = currentRole;
     } else if (currentRole) {
       await pool.query(
-        'UPDATE board_members SET role = ? WHERE board_id = ? AND user_id = ?',
-        [link.role, link.boardId, req.user.id],
+        'UPDATE board_members SET role = ?, invited_by = COALESCE(invited_by, ?) WHERE board_id = ? AND user_id = ?',
+        [link.role, link.createdBy || null, link.boardId, req.user.id],
       );
       await logActivity(
         link.boardId,
@@ -802,8 +1077,8 @@ app.post(
       );
     } else {
       await pool.query(
-        'INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, ?)',
-        [link.boardId, req.user.id, link.role],
+        'INSERT INTO board_members (board_id, user_id, role, invited_by) VALUES (?, ?, ?, ?)',
+        [link.boardId, req.user.id, link.role, link.createdBy || null],
       );
       await logActivity(
         link.boardId,
@@ -818,7 +1093,7 @@ app.post(
 );
 
 // ==========================================
-// BOARD ACTIVITY LOGS (Release 2.2 — visible to all board members)
+// BOARD ACTIVITY LOGS (M1 — visible to all board members)
 // ==========================================
 app.get(
   '/api/boards/:boardId/logs',
@@ -849,7 +1124,7 @@ app.get(
 );
 
 // ==========================================
-// USER AUDIT LOGS (Release 2.3 — strictly private to the signed-in user)
+// USER AUDIT LOGS (M1 — strictly private to the signed-in user)
 // ==========================================
 app.get(
   '/api/audit-logs',

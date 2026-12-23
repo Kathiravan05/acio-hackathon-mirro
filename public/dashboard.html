@@ -40,7 +40,19 @@
 
     <section class="hub-section">
       <div class="section-header">
-        <h2 class="section-title">My Boards (<span id="boardCount">0</span>)</h2>
+        <h2 class="section-title">Workspaces</h2>
+        <div id="workspaceOwnerActions" class="ws-owner-actions">
+          <button type="button" id="renameWorkspaceBtn" class="btn-ghost" hidden>Rename</button>
+          <button type="button" id="deleteWorkspaceBtn" class="btn-danger-ghost" hidden>Delete</button>
+          <button type="button" id="newWorkspaceBtn" class="btn-outline">+ New Workspace</button>
+        </div>
+      </div>
+      <div id="workspacesBar" class="ws-bar"></div>
+    </section>
+
+    <section class="hub-section">
+      <div class="section-header">
+        <h2 class="section-title"><span id="boardsHeading">All Boards</span> (<span id="boardCount">0</span>)</h2>
         <input
           type="search"
           id="searchInput"

@@ -50,7 +50,9 @@
         }
 
         shareTitle.textContent = `Join "${data.boardName}"`;
-        shareSubtitle.textContent = `You have been invited as a ${data.role}.`;
+        shareSubtitle.textContent = data.sharedByName
+          ? `${data.sharedByName} invited you as a ${data.role}.`
+          : `You have been invited as a ${data.role}.`;
         actions.style.display = 'flex';
 
         if (!getToken()) {
