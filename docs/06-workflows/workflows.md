@@ -270,8 +270,8 @@ flowchart TD
   Dash(["Dashboard loaded"]) --> LoadMe["GET /api/auth/me and GET /api/templates"]
   LoadMe --> Filter["Filter by All Boards Workspace Shared or Search"]
   Filter --> CreateChoice{"User chooses"}
-  CreateChoice -->|"New Blank Board"| Blank["POST /api/boards workspaceId creates Untitled board"]
-  CreateChoice -->|"Click Template Card"| Clone["POST /api/boards templateId clones objects_json"]
+  CreateChoice -->|New Blank Board| Blank["POST /api/boards workspaceId creates Untitled board"]
+  CreateChoice -->|Click Template Card| Clone["POST /api/boards templateId clones objects_json"]
   Blank --> OpenBoard["Navigate to /board/boardId"]
   Clone --> OpenBoard
 ```
@@ -292,6 +292,6 @@ flowchart TD
   MemberOK -->|No| E403["403 JSON error"]
   MemberOK -->|Yes| AsyncWrap
   AsyncWrap --> SvcExec["Service validates and queries MySQL"]
-  SvcExec -->|"Handled domain status"| ClientResp["200 201 400 403 404 or 409 JSON"]
-  SvcExec -->|"Unhandled Error thrown"| ErrMW["errorMiddleware logs error and returns 500 JSON"]
+  SvcExec -->|Handled domain status| ClientResp["200 201 400 403 404 or 409 JSON"]
+  SvcExec -->|Unhandled Error thrown| ErrMW["errorMiddleware logs error and returns 500 JSON"]
 ```
