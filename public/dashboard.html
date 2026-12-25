@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mirro — Your Boards</title>
-  <link rel="stylesheet" href="/css/style.css" />
-  <link rel="stylesheet" href="/css/dashboard.css" />
+  <link rel="stylesheet" href="/css/base/style.css" />
+  <link rel="stylesheet" href="/css/pages/dashboard.css" />
   <script>
     if (!sessionStorage.getItem('mirro_token')) {
       window.location.replace('/login');
@@ -68,9 +68,9 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="/js/api.js"></script>
-  <script src="/js/confirm.js"></script>
-  <script src="/js/logs.js"></script>
-  <script src="/js/dashboard.js"></script>
+  <script src="/js/core/api.js"></script>
+  <script src="/js/components/confirm.js"></script>
+  <script src="/js/components/logs.js"></script>
+  <script src="/js/pages/dashboard.js"></script>
 </body>
 </html>

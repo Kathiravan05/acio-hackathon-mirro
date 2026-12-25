@@ -1,88 +1,35 @@
-# Mirro — Collaborative Whiteboard (HTML + CSS + JS + Express + MySQL)
+# Mirro — Collaborative Whiteboard
 
-A lightweight, production-minded collaborative whiteboard built for **low-RAM environments** (**2 GB RAM** locally, **256 MB RAM** cloud hosting), organized by the hackathon milestones (**M1–M6**).
-
-For step-by-step installation and troubleshooting, see **[SETUP.md](./SETUP.md)**.  
-For diagrams, database models, and trade-offs, see **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
+A lightweight, production-minded collaborative whiteboard built with **HTML5 + CSS3 + Vanilla JS (HiDPI Canvas 2D)**, **Node.js 22 (Express 5 ESM)**, and **MySQL 8+ / MariaDB**, engineered for low-RAM environments (**2 GB locally**, **160–256 MB cloud hosting**).
 
 ---
 
-## Milestone Status
+## Key Features (Milestones M1 & M2 Complete)
 
-| Milestone | Status | Included Features |
-| --- | --- | --- |
-| **M1 — Workspaces, Auth, Roles & Sharing** | Complete | Auth (`scrypt` + SHA-256 sessions, safe `?next=` redirects, anti-flash guard), **Workspaces** (auto-created `Personal` workspace, create/rename/delete workspaces, **Move** owned boards between workspaces, private workspace name isolation), **Boards Hub** (`/dashboard`, dynamic MySQL templates, one-click **+ New Blank Board** defaulting to `Untitled - <date time>`, inline owner rename + dashboard **Rename** modal, search, **Shared with me** filter), per-board RBAC (`owner`, `editor`, `commenter`, `viewer`), **Access Denied** board state, **Share / Invite modal** (invite/remove by email, expiring `/share/:token` invite links with revoke confirmation), **Shared by** details (`board_members.invited_by` with owner fallback), shared **Board Activity Logs** (`activity_logs`) + private **User Audit Logs** (`user_audit_logs`), env-gated eval hook (`POST /api/eval/session`), built-in `node --test` unit & API suites |
-| **M2 — Canvas & 6 Object Types** | In Progress | **Already done:** infinite drag-to-pan & zoom (`−` `100%` `+` `Fit`, `Ctrl+Wheel`), editable/colored/resizable sticky notes, delete confirmation, 50-step Undo/Redo. **Next:** remaining 5 object types (`rect`, `ellipse`, `text`, `connector`, `frame`), Canvas 2D renderer with viewport culling, select/multi-select, move/resize across all object types, per-user undo/redo |
-| **M3 — Realtime CRDT Sync & Presence** | Planned | WebSocket (`ws`) + `yjs` CRDT sync on the same Express server (idle-room eviction for 256 MB RAM), server-side RBAC on every update, REST/eval writes routed through `Y.Doc`, live cursors/names, 10+ concurrent editors, reconnect & offline edit merge (`IndexedDB`) |
-| **M4 — Snapshots, Compaction & Scale** | Planned | Snapshot compaction + incremental updates in MySQL, version history drawer with restore, 2,000-object board load < 2s |
-| **M5 — Comments & `@mentions`** | Planned | Threaded comments anchored to objects, `@mentions` with notifications |
-| **M6 — Async AI Facilitator** | Planned | Cluster sticky notes, text-to-diagram, board summary with collaborative undo, plus PNG/SVG/PDF export |
+- **Auth & Sessions:** Salted `scrypt` passwords, SHA-256 hashed 256-bit Bearer tokens, safe `?next=` redirects, and anti-flash page guards.
+- **Workspaces & Boards Hub:** Auto-provisioned `Personal` workspace, workspace CRUD with safe board fallback on delete, private workspace name masking, dynamic MySQL templates (`is_active`), one-click blank board creation (`Untitled - <date time>`), search, and **Shared with me** filter.
+- **Per-Board RBAC & Sharing:** `owner > editor > commenter > viewer` server-side enforcement, collaborator invites by email, expiring `/share/:token` links, `Shared by` attribution, and a generic Access Denied board view.
+- **Canvas 2D Engine (M2):** Viewport-culled HiDPI Canvas supporting **7 object types** (`sticky`, `rect`, `ellipse`, `halfcircle`, `text`, signed `connector`, `frame`), pan/zoom, marquee multi-select, move/resize/rotate/endpoint drag, colors & board canvas backgrounds, 5 fonts with bold/italic/alignment, atomic frame+children mirroring, persistent `z_index` layers with hidden-object picker, transactional batch updates, and 50-step Undo/Redo.
+- **Auditability:** Shared per-board activity feed (`activity_logs`), private per-user audit history (`user_audit_logs`), and an env-gated eval hook (`POST /api/eval/session`).
+- **Roadmap:** M3 (Realtime `ws` + `yjs` CRDT sync & presence), M4 (Snapshots & history), M5 (Comments & `@mentions`), M6 (Async AI Facilitator & exports).
 
 ---
 
-## Quick Start
+## Technology Stack
 
-```bash
-npm install
-cp .env.example .env      # fill in your MySQL credentials
-# Import sql/schema.sql into your MySQL database
-npm start                 # http://localhost:3000
-```
-
-See **[SETUP.md](./SETUP.md)** for full local setup, testing **M1** features, and deploying to production.
+- **Frontend:** Plain HTML5, modular CSS3, Vanilla JavaScript (HiDPI Canvas 2D, `sessionStorage` auth)
+- **Backend:** Node.js 22 (`"type": "module"`), Express 5.1 (`dotenv`, `express`, `mysql2`)
+- **Database:** MySQL 8+ / MariaDB 10.6+ (11 normalized tables defined in `sql/schema.sql`)
+- **Testing:** Built-in `node --test`, `node:vm`, `module.registerHooks`, and `--experimental-test-coverage`
 
 ---
 
-## Environment Variables (`.env.example`)
+## Architecture Overview
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `PORT` | `3000` | HTTP server port |
-| `IP` | `::` | Bind host (supports IPv6 and IPv4) |
-| `DB_HOST` | `localhost` | MySQL / MariaDB host |
-| `DB_PORT` | `3306` | MySQL / MariaDB port |
-| `DB_USER` | `root` | Database username |
-| `DB_PASSWORD` | *(empty)* | Database password (never commit `.env`) |
-| `DB_NAME` | `mirro` | Database name |
-| `ENABLE_EVAL_HOOKS` | `false` | Set to `true` only when running automated grading tests on `POST /api/eval/session` |
-
----
-
-## Managing Templates (Zero Redeploy)
-
-Templates live in the MySQL `templates` table:
-
-- **Add a template:** run `INSERT INTO templates (id, name, description, category, objects_json, is_active, sort_order) VALUES (...);`
-- **Hide a template:** `UPDATE templates SET is_active = 0 WHERE id = 'sprint-retro';`
-- **Show it again:** `UPDATE templates SET is_active = 1 WHERE id = 'sprint-retro';`
-
-Refresh `/dashboard` — changes appear immediately without restarting Node or redeploying.
-
----
-
-## Automated Eval Endpoints
-
-When `ENABLE_EVAL_HOOKS=true`:
-
-- `POST /api/eval/session` → returns `{ board_id, owner_token, editor_token, commenter_token, viewer_token }`
-- `GET /api/boards/:boardId/objects` → returns `{ objects: [...] }` (`viewer+`)
-- `POST /api/boards/:boardId/objects` → accepts `{ type, x, y, w, h, text, color }`, returns `201 { id, object }` (`editor+`)
-- `PATCH /api/boards/:boardId/objects/:id` → partial update (`editor+`)
-
-When `ENABLE_EVAL_HOOKS=false` (default), `POST /api/eval/session` returns `403 Forbidden`.
-
----
-
-## Automated Tests (Zero Extra Packages)
-
-Mirro uses Node's built-in test runner (`node --test`):
-
-```bash
-npm test          # 11 unit tests for auth/crypto/helpers (no database needed)
-npm run test:api  # Live API & RBAC test suite (success + fail cases for every M1 endpoint)
-```
-
-For `npm run test:api`, start the server first with `ENABLE_EVAL_HOOKS=true` in `.env`, run the tests in a second terminal, then set `ENABLE_EVAL_HOOKS=false` back when done.
+Mirro runs as a **feature-based modular monolith** from root `server.js`:
+- `src/app.js` wires JSON parsing, static `public/` assets, 6 clean HTML routes, 9 feature routers (`src/modules/*`), and centralized error handling.
+- Each feature domain separates **routes → controllers → validation → services → models**, backed by pure zero-DB utilities (`src/utils/`) and shared RBAC middleware (`src/middleware/auth.middleware.js`).
+- The whiteboard UI under `public/js/` is split into shared `core/`, `components/`, `pages/`, and 9 focused `board/` modules.
 
 ---
 
@@ -90,50 +37,77 @@ For `npm run test:api`, start the server first with `ENABLE_EVAL_HOOKS=true` in 
 
 ```text
 acio-hackathon-mirro/
-  .env.example
-  .gitignore
-  package.json
-  README.md
-  SETUP.md
-  ARCHITECTURE.md
-  sql/
-    schema.sql              # 11 MySQL tables + 3 seed templates
-  server/
-    db.js                   # mysql2 pool (connectionLimit: 5)
-    helpers.js              # Pure zero-dependency helpers (crypto, roles, clamping, formatting)
-    auth.js                 # requireAuth & requireBoardRole middleware (reuses helpers.js)
-    server.js               # Express 5 routes, workspaces, boards, sharing, logs, eval hook
-  tests/
-    unit.test.js            # Zero-dependency unit tests (npm test)
-    api-rbac.test.js        # Live API & RBAC smoke tests, success + fail cases (npm run test:api)
-  public/
-    login.html              # Sign in (supports safe ?next= redirects)
-    signup.html             # Register (supports safe ?next= redirects)
-    dashboard.html          # Boards Hub (workspaces, Shared with me, templates, search, rename/move/delete, My Activity)
-    board.html              # Sticky-note canvas + Access Denied card + inline rename + Activity + Share + Undo/Redo
-    share.html              # Invite link preview & join page (/share/:token, shows inviter name)
-    css/
-      style.css             # Shared base, auth, anti-flash, confirm modal, log drawer, toast
-      dashboard.css         # Boards Hub & workspace tab styles
-      board.css             # Infinite pan/zoom canvas, zoom bar, sticky notes, Share modal, Access Denied card
-    js/
-      api.js                # Single browser API helper (sessionStorage Bearer token)
-      confirm.js            # Reusable delete/revoke confirmation modal
-      undo.js               # Reusable 50-step Undo/Redo manager (Ctrl+Z / Ctrl+Y)
-      share.js              # Share modal controller
-      logs.js               # Shared Board Activity & private My Activity slide-over drawer
-      dashboard.js          # Boards Hub & Workspace controller
-      board.js              # Board canvas controller
+├── server.js                      # Application entrypoint (Express + MySQL check + schema sync)
+├── package.json
+├── .env.example
+├── README.md
+├── sql/
+│   └── schema.sql                 # 11 MySQL tables + 3 starter templates
+├── src/
+│   ├── app.js                     # Express assembly (HTML routes, API routers, error middleware)
+│   ├── config/env.js              # Centralized process.env settings & pool defaults
+│   ├── constants/                 # Allowed types, fonts, alignments, RBAC ranks, default styles
+│   ├── database/                  # mysql2 connection pool (connectionLimit: 5)
+│   ├── middleware/                # asyncHandler, requireAuth, requireBoardRole, errorMiddleware
+│   ├── utils/                     # Pure crypto, validation, geometry/mirror/layer math, formatting, logger
+│   └── modules/                   # health, authentication, workspaces, templates, boards, objects, sharing, logs, eval
+├── public/
+│   ├── *.html                     # login, signup, dashboard, board, share
+│   ├── css/                       # base/, pages/, board/
+│   └── js/                        # core/, components/, pages/, board/ (9 Canvas modules)
+├── tests/
+│   ├── setup/test-setup.js        # Mock req/res, pool loader hook, node:vm browser loader
+│   ├── unit/                      # auth, validation, business-logic, client-modules
+│   ├── integration/               # schema, pool, eval gate & SQLi audits
+│   ├── reports/                   # Auto-generated plain-English HTML & Markdown test reports
+│   ├── run-all.mjs                # Unified 4-set runner + coverage + report generator
+│   ├── json-reporter.mjs          # Structured NDJSON test event reporter
+│   ├── unit.test.js               # Quick 21-test helper smoke suite
+│   ├── api-rbac.test.js           # Live HTTP + MySQL + 4-role RBAC suite
+│   └── QA_TEST_PLAN.md            # Test case matrix & QA report
+└── docs/                          # Complete technical documentation & Mermaid diagrams
 ```
 
 ---
 
-## Security Notes
+## Quick Start & Testing
 
-- Passwords are stored as salted `scrypt` hashes (`161` chars in `VARCHAR(255)`).
-- Only SHA-256 hashes of session tokens are saved in MySQL `sessions`.
-- All SQL queries use `?` placeholders; all DOM updates use `textContent` / `.value`.
-- Board roles are always enforced server-side (`viewer` and `commenter` receive `403` on writes).
-- Non-members never see another user's private workspace name on shared boards.
-- `user_audit_logs` is strictly scoped to the signed-in user (`GET /api/audit-logs`) and never records passwords or raw tokens.
-- Never commit `.env` or real session tokens to GitHub.
+```bash
+npm install
+cp .env.example .env              # Configure DB_HOST, DB_USER, DB_PASSWORD, DB_NAME
+mysql -u root -p mirro < sql/schema.sql
+npm start                         # Starts http://localhost:3000 (256 MB heap cap)
+```
+
+Run automated checks:
+
+```bash
+npm test                          # Runs all 4 test sets + coverage & saves plain-English reports in tests/reports/
+```
+
+When you also want to include live MySQL/API checks (Set 4), temporarily set `ENABLE_EVAL_HOOKS=true` in `.env`, run `npm start` in one terminal, and run `npm test` in a second terminal (otherwise Set 4 is cleanly marked `Skipped`).
+
+Individual suites are also available if needed:
+
+```bash
+npm run test:smoke                # Quick 21 core helper tests (offline)
+npm run test:qa                   # 55 unit, middleware, client & DB contract tests (offline)
+npm run test:coverage             # Same 55 QA tests with line/branch/function coverage table
+npm run test:api                  # Live API + 4-role RBAC suite only (requires MySQL + ENABLE_EVAL_HOOKS=true)
+```
+
+---
+
+## Technical Documentation
+
+| Document | Description |
+| --- | --- |
+| [Project Setup Guide](./docs/01-project-setup/setup-guide.md) | Prerequisites, `.env` variables, MySQL import, running & troubleshooting |
+| [Software Architecture](./docs/02-architecture/architecture.md) | Layered architecture overview & 6 Mermaid architecture/dependency diagrams |
+| [System Design](./docs/03-system-design/system-design.md) | HLD, LLD, scalability, rate limiting, CAP theorem, caching, security & reliability |
+| [Database Design](./docs/04-database-design/database-design.md) | ERD, table relationships, constraints, indexes & 11-table Data Dictionary |
+| [API Reference](./docs/05-api-documentation/api-reference.md) | Every HTML & REST route with auth roles, validation, payloads & status codes |
+| [UML & Workflows](./docs/06-workflows/workflows.md) | Use-case, activity, sequence, class, component & state diagrams |
+| [Testing Strategy](./docs/07-testing/testing-strategy.md) | Test pyramid, mocking design, naming standards & QA metrics |
+| [Unit Testing Guide](./docs/07-testing/unit-testing-guide.md) | How to run, interpret, troubleshoot & write unit tests + coverage reports |
+| [QA Test Plan](./tests/QA_TEST_PLAN.md) | Executed 55-case QA matrix, defect log & final sign-off |

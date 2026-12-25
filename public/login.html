@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mirro — Sign In</title>
-  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/base/style.css" />
 </head>
 <body class="auth-page">
   <main class="auth-card">
@@ -33,7 +33,7 @@
     </p>
   </main>
 
-  <script src="/js/api.js"></script>
+  <script src="/js/core/api.js"></script>
   <script>
     function getSafeNext() {
       const next = new URLSearchParams(window.location.search).get('next') || '';

@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mirro Automated Test Report</title>
+  <style>
+    :root { --bg:#f8fafc; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#e2e8f0; --pass-bg:#dcfce7; --pass:#166534; --fail-bg:#fee2e2; --fail:#991b1b; --skip-bg:#fef3c7; --skip:#92400e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    .wrap { max-width: 1060px; margin: 0 auto; padding: 28px 20px 48px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 1.65rem; }
+    .meta { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+    .badge { padding: 8px 14px; border-radius: 999px; font-weight: 700; font-size: 0.85rem; }
+    .badge-pass { background: var(--pass-bg); color: var(--pass); }
+    .badge-fail { background: var(--fail-bg); color: var(--fail); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .stat .label { font-size: 0.82rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat .val { font-size: 1.75rem; font-weight: 700; margin-top: 4px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 22px; overflow: hidden; }
+    .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); background: #f1f5f9; }
+    .card-head h2 { margin: 0; font-size: 1.1rem; }
+    .subtitle { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
+    .set-counts { display: flex; gap: 10px; font-weight: 600; font-size: 0.88rem; }
+    .c-fail { color: var(--fail); }
+    .c-skip { color: var(--skip); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
+    th, td { text-align: left; padding: 10px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 0.8rem; text-transform: uppercase; color: var(--muted); background: #fafafa; }
+    tr:last-child td { border-bottom: none; }
+    .num { width: 48px; color: var(--muted); }
+    .code { width: 128px; font-family: ui-monospace, monospace; font-size: 0.84rem; color: var(--muted); }
+    .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 600; font-size: 0.8rem; }
+    .pill-pass { background: var(--pass-bg); color: var(--pass); }
+    .pill-fail { background: var(--fail-bg); color: var(--fail); }
+    .pill-skip { background: var(--skip-bg); color: var(--skip); }
+    .err-note { margin-top: 4px; color: var(--fail); font-size: 0.85rem; }
+    .skip-note { margin-top: 4px; color: var(--skip); font-size: 0.84rem; }
+    code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.86rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Mirro — Automated Quality Report</h1>
+        <div class="meta">Generated: Dec 25, 2026, 7:16:31 PM</div>
+      </div>
+      <div class="badge badge-pass">ALL EXECUTED CHECKS PASSED</div>
+    </header>
+
+    <div class="grid">
+      <div class="stat"><div class="label">Total Checks</div><div class="val">85</div></div>
+      <div class="stat"><div class="label">Passed</div><div class="val" style="color:var(--pass)">85</div></div>
+      <div class="stat"><div class="label">Failed</div><div class="val" style="color:var(--text)">0</div></div>
+      <div class="stat"><div class="label">Skipped</div><div class="val" style="color:var(--text)">0</div></div>
+      <div class="stat"><div class="label">Core Code Coverage</div><div class="val">100.0%</div></div>
+    </div>
+
+    
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Set 1 — Core Whiteboard &amp; Helper Checks (21 Checks)</h2>
+              <p class="subtitle">Verifies core roles, 7 shape types, 5 fonts, password encryption, bounds, mirrors, and hidden layers.</p>
+            </div>
+            <div class="set-counts">
+              <span>21 Passed</span>
+              
+              
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>ID</th>
+                <th>Result</th>
+                <th>What Was Checked (Plain English)</th>
+              </tr>
+            </thead>
+            <tbody>
+            <tr>
+              <td class="num">1</td>
+              <td class="code">Check 01</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Board roles follow owner &gt; editor &gt; commenter &gt; viewer permissions</td>
+            </tr>
+          
+            <tr>
+              <td class="num">2</td>
+              <td class="code">Check 02</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Invite links can grant viewer/commenter/editor access, never board owner</td>
+            </tr>
+          
+            <tr>
+              <td class="num">3</td>
+              <td class="code">Check 03</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Only the 7 supported whiteboard item types are allowed (unsafe types blocked)</td>
+            </tr>
+          
+            <tr>
+              <td class="num">4</td>
+              <td class="code">Check 04</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Only the 5 supported font styles are allowed</td>
+            </tr>
+          
+            <tr>
+              <td class="num">5</td>
+              <td class="code">Check 05</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Every new board and item gets its own unique ID</td>
+            </tr>
+          
+            <tr>
+              <td class="num">6</td>
+              <td class="code">Check 06</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Login session tokens are unique and securely hashed before saving</td>
+            </tr>
+          
+            <tr>
+              <td class="num">7</td>
+              <td class="code">Check 07</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>User passwords are encrypted safely and wrong passwords are rejected</td>
+            </tr>
+          
+            <tr>
+              <td class="num">8</td>
+              <td class="code">Check 08</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Login authorization header extracts the session token safely</td>
+            </tr>
+          
+            <tr>
+              <td class="num">9</td>
+              <td class="code">Check 09</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Saved board templates load cleanly from both string and JSON formats</td>
+            </tr>
+          
+            <tr>
+              <td class="num">10</td>
+              <td class="code">Check 10</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Canvas positions support negative coordinates and stay within safe bounds</td>
+            </tr>
+          
+            <tr>
+              <td class="num">11</td>
+              <td class="code">Check 11</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>New blank boards receive a readable &quot;Untitled - date/time&quot; default title</td>
+            </tr>
+          
+            <tr>
+              <td class="num">12</td>
+              <td class="code">Check 12</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Long note text is trimmed cleanly for activity log previews</td>
+            </tr>
+          
+            <tr>
+              <td class="num">13</td>
+              <td class="code">Check 13</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>All 7 whiteboard shape types have complete default sizes and styles</td>
+            </tr>
+          
+            <tr>
+              <td class="num">14</td>
+              <td class="code">Check 14</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Shape sizes stay within safe limits while arrows can point in any direction</td>
+            </tr>
+          
+            <tr>
+              <td class="num">15</td>
+              <td class="code">Check 15</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Rotation angles, font names, font sizes, and color codes reject invalid values</td>
+            </tr>
+          
+            <tr>
+              <td class="num">16</td>
+              <td class="code">Check 16</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Bounding boxes calculate accurately for normal, rotated, and arrow items</td>
+            </tr>
+          
+            <tr>
+              <td class="num">17</td>
+              <td class="code">Check 17</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Font size +/- buttons, text highlights, and boolean flags update cleanly</td>
+            </tr>
+          
+            <tr>
+              <td class="num">18</td>
+              <td class="code">Check 18</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Layer order buttons move items forward, to front, backward, and to back</td>
+            </tr>
+          
+            <tr>
+              <td class="num">19</td>
+              <td class="code">Check 19</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Flipping (mirroring) horizontally or vertically works for shapes, arrows, and frames with items inside</td>
+            </tr>
+          
+            <tr>
+              <td class="num">20</td>
+              <td class="code">Check 20</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Hidden-layer detector finds items buried completely under larger shapes</td>
+            </tr>
+          
+            <tr>
+              <td class="num">21</td>
+              <td class="code">Check 21</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Horizontal and vertical text alignment settings reject invalid values</td>
+            </tr>
+          </tbody>
+          </table>
+        </section>
+      
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Set 2 — Accounts, Input Safety, Geometry &amp; Browser Undo Checks (47 Checks)</h2>
+              <p class="subtitle">Verifies login security, permission middleware, input sanitization, layer ordering, and browser Undo/Redo.</p>
+            </div>
+            <div class="set-counts">
+              <span>47 Passed</span>
+              
+              
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>ID</th>
+                <th>Result</th>
+                <th>What Was Checked (Plain English)</th>
+              </tr>
+            </thead>
+            <tbody>
+            <tr>
+              <td class="num">1</td>
+              <td class="code">TC_AUTH_001</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>User passwords are encrypted with a unique salt and verified accurately</td>
+            </tr>
+          
+            <tr>
+              <td class="num">2</td>
+              <td class="code">TC_AUTH_002</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Wrong, empty, or corrupted passwords are always rejected</td>
+            </tr>
+          
+            <tr>
+              <td class="num">3</td>
+              <td class="code">TC_AUTH_003</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Every login session generates a unique token and secure hash</td>
+            </tr>
+          
+            <tr>
+              <td class="num">4</td>
+              <td class="code">TC_AUTH_004</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Session token extraction accepts valid headers and rejects invalid formats</td>
+            </tr>
+          
+            <tr>
+              <td class="num">5</td>
+              <td class="code">TC_AUTH_005</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Board role hierarchy (Owner &gt; Editor &gt; Commenter &gt; Viewer) blocks unauthorized roles</td>
+            </tr>
+          
+            <tr>
+              <td class="num">6</td>
+              <td class="code">TC_AUTH_006</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Share links cannot accidentally give someone Owner access</td>
+            </tr>
+          
+            <tr>
+              <td class="num">7</td>
+              <td class="code">TC_AUTH_007</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Protected actions block signed-out requests (401 Unauthorized)</td>
+            </tr>
+          
+            <tr>
+              <td class="num">8</td>
+              <td class="code">TC_AUTH_008</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Unknown or expired login sessions are blocked automatically</td>
+            </tr>
+          
+            <tr>
+              <td class="num">9</td>
+              <td class="code">TC_AUTH_009</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Valid login sessions recognize the user and allow access</td>
+            </tr>
+          
+            <tr>
+              <td class="num">10</td>
+              <td class="code">TC_AUTH_010</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Authentication handles database connection outages safely without crashing</td>
+            </tr>
+          
+            <tr>
+              <td class="num">11</td>
+              <td class="code">TC_AUTH_011</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Non-members are blocked from opening private boards (403 Forbidden)</td>
+            </tr>
+          
+            <tr>
+              <td class="num">12</td>
+              <td class="code">TC_AUTH_012</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Viewers and commenters are blocked from editing board items</td>
+            </tr>
+          
+            <tr>
+              <td class="num">13</td>
+              <td class="code">TC_AUTH_013</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Board owners can perform all editing actions</td>
+            </tr>
+          
+            <tr>
+              <td class="num">14</td>
+              <td class="code">TC_AUTH_014</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Permission checks handle database outages safely without crashing</td>
+            </tr>
+          
+            <tr>
+              <td class="num">15</td>
+              <td class="code">TC_BL_001</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>New boards and items always generate unique IDs</td>
+            </tr>
+          
+            <tr>
+              <td class="num">16</td>
+              <td class="code">TC_BL_002</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Blank boards get a readable &quot;Untitled - date/time&quot; name by default</td>
+            </tr>
+          
+            <tr>
+              <td class="num">17</td>
+              <td class="code">TC_BL_003</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Long note text is shortened cleanly for activity history logs</td>
+            </tr>
+          
+            <tr>
+              <td class="num">18</td>
+              <td class="code">TC_BL_004</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Bounding boxes calculate accurately for boxes, arrows, and rotated shapes</td>
+            </tr>
+          
+            <tr>
+              <td class="num">19</td>
+              <td class="code">TC_BL_005</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Frames stay in the background while shapes sit in the middle and arrows stay on top</td>
+            </tr>
+          
+            <tr>
+              <td class="num">20</td>
+              <td class="code">TC_BL_006</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Layer reordering safely does nothing when nothing is selected or command is invalid</td>
+            </tr>
+          
+            <tr>
+              <td class="num">21</td>
+              <td class="code">TC_BL_007</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Bring to Front, Forward, Backward, and Send to Back reorder single and multi-selected items</td>
+            </tr>
+          
+            <tr>
+              <td class="num">22</td>
+              <td class="code">TC_BL_008</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Flipping a connector arrow reverses its direction horizontally or vertically</td>
+            </tr>
+          
+            <tr>
+              <td class="num">23</td>
+              <td class="code">TC_BL_009</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Flipping a frame mirrors the frame and all shapes/arrows inside it together</td>
+            </tr>
+          
+            <tr>
+              <td class="num">24</td>
+              <td class="code">TC_BL_010</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Flipping works on rotated frames and ignores invalid directions</td>
+            </tr>
+          
+            <tr>
+              <td class="num">25</td>
+              <td class="code">TC_BL_011</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Layer stack list displays items in exact front-to-back visual order</td>
+            </tr>
+          
+            <tr>
+              <td class="num">26</td>
+              <td class="code">TC_BL_012</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Hidden-object detector spots shapes completely covered by larger items</td>
+            </tr>
+          
+            <tr>
+              <td class="num">27</td>
+              <td class="code">TC_BL_013</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Bringing a hidden item forward removes its hidden warning immediately</td>
+            </tr>
+          
+            <tr>
+              <td class="num">28</td>
+              <td class="code">TC_CLIENT_001</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Undo and Redo actions revert and replay canvas changes accurately</td>
+            </tr>
+          
+            <tr>
+              <td class="num">29</td>
+              <td class="code">TC_CLIENT_002</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Undo history keeps the configured step limit and clears old redo steps on new edits</td>
+            </tr>
+          
+            <tr>
+              <td class="num">30</td>
+              <td class="code">TC_CLIENT_003</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>If an Undo action fails (e.g. offline), the step is safely kept so the user can retry</td>
+            </tr>
+          
+            <tr>
+              <td class="num">31</td>
+              <td class="code">TC_CLIENT_004</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Ctrl+Z / Ctrl+Y trigger canvas Undo/Redo but pause while typing inside text boxes</td>
+            </tr>
+          
+            <tr>
+              <td class="num">32</td>
+              <td class="code">TC_CLIENT_005</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Browser saves, reads, and clears the tab login token in sessionStorage</td>
+            </tr>
+          
+            <tr>
+              <td class="num">33</td>
+              <td class="code">TC_CLIENT_006</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Browser automatically sends the user login token on API requests</td>
+            </tr>
+          
+            <tr>
+              <td class="num">34</td>
+              <td class="code">TC_CLIENT_007</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Server error messages (like permission denied) are surfaced clearly to the UI</td>
+            </tr>
+          
+            <tr>
+              <td class="num">35</td>
+              <td class="code">TC_CLIENT_008</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Unexpected non-JSON gateway errors fall back cleanly without crashing the browser</td>
+            </tr>
+          
+            <tr>
+              <td class="num">36</td>
+              <td class="code">TC_VAL_001</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Only the 7 supported whiteboard shapes are accepted and unsafe types are blocked</td>
+            </tr>
+          
+            <tr>
+              <td class="num">37</td>
+              <td class="code">TC_VAL_002</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Only the 5 supported fonts are accepted and unknown fonts fall back safely</td>
+            </tr>
+          
+            <tr>
+              <td class="num">38</td>
+              <td class="code">TC_VAL_003</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Every whiteboard shape type has full default colors, sizes, and text styles</td>
+            </tr>
+          
+            <tr>
+              <td class="num">39</td>
+              <td class="code">TC_VAL_004</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Canvas positions allow scrolling into negative space while clamping extreme values</td>
+            </tr>
+          
+            <tr>
+              <td class="num">40</td>
+              <td class="code">TC_VAL_005</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Shape sizes stay within safe limits while connector arrows can point any direction</td>
+            </tr>
+          
+            <tr>
+              <td class="num">41</td>
+              <td class="code">TC_VAL_006</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Rotation angles stay cleanly within 0 to 359 degrees</td>
+            </tr>
+          
+            <tr>
+              <td class="num">42</td>
+              <td class="code">TC_VAL_007</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Font size controls and +/- buttons stay within 10px to 96px</td>
+            </tr>
+          
+            <tr>
+              <td class="num">43</td>
+              <td class="code">TC_VAL_008</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Color settings accept hex colors and block harmful script or CSS text</td>
+            </tr>
+          
+            <tr>
+              <td class="num">44</td>
+              <td class="code">TC_VAL_009</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Horizontal and vertical text alignment options reject unsupported values</td>
+            </tr>
+          
+            <tr>
+              <td class="num">45</td>
+              <td class="code">TC_VAL_010</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Bold, italic, and flip flags convert cleanly between database numbers and booleans</td>
+            </tr>
+          
+            <tr>
+              <td class="num">46</td>
+              <td class="code">TC_VAL_011</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Layer stack numbers stay within safe integer bounds</td>
+            </tr>
+          
+            <tr>
+              <td class="num">47</td>
+              <td class="code">TC_VAL_012</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Board templates parse safely even when empty or formatted differently by MySQL/MariaDB</td>
+            </tr>
+          </tbody>
+          </table>
+        </section>
+      
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Set 3 — Database Schema &amp; Security Audits (8 Checks)</h2>
+              <p class="subtitle">Verifies all 11 MySQL tables, foreign keys, starter templates, safe env configuration, and SQL injection protection.</p>
+            </div>
+            <div class="set-counts">
+              <span>8 Passed</span>
+              
+              
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>ID</th>
+                <th>Result</th>
+                <th>What Was Checked (Plain English)</th>
+              </tr>
+            </thead>
+            <tbody>
+            <tr>
+              <td class="num">1</td>
+              <td class="code">TC_DB_001</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>All 11 required database tables are declared in schema.sql</td>
+            </tr>
+          
+            <tr>
+              <td class="num">2</td>
+              <td class="code">TC_DB_002</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Database setup script is clean for fresh installs (zero ALTER TABLE statements)</td>
+            </tr>
+          
+            <tr>
+              <td class="num">3</td>
+              <td class="code">TC_DB_003</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Board background and all 12 object styling/layer columns exist in schema.sql</td>
+            </tr>
+          
+            <tr>
+              <td class="num">4</td>
+              <td class="code">TC_DB_004</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Foreign keys protect linked boards, members, objects, and audit history</td>
+            </tr>
+          
+            <tr>
+              <td class="num">5</td>
+              <td class="code">TC_DB_005</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>All 3 starter board templates contain valid JSON and allowed whiteboard shapes</td>
+            </tr>
+          
+            <tr>
+              <td class="num">6</td>
+              <td class="code">TC_DB_006</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Database credentials load from environment variables with low-memory pool limit (5)</td>
+            </tr>
+          
+            <tr>
+              <td class="num">7</td>
+              <td class="code">TC_DB_007</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Automated grading endpoint stays locked (403) unless ENABLE_EVAL_HOOKS is enabled</td>
+            </tr>
+          
+            <tr>
+              <td class="num">8</td>
+              <td class="code">TC_DB_008</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>All SQL queries use safe parameters to prevent SQL injection attacks</td>
+            </tr>
+          </tbody>
+          </table>
+        </section>
+      
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Set 4 — Live Server, Database &amp; Multi-User Role Checks (9 Feature Groups)</h2>
+              <p class="subtitle">Executed live against http://localhost:3000 with MySQL.</p>
+            </div>
+            <div class="set-counts">
+              <span>9 Passed</span>
+              
+              
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>ID</th>
+                <th>Result</th>
+                <th>What Was Checked (Plain English)</th>
+              </tr>
+            </thead>
+            <tbody>
+            <tr>
+              <td class="num">1</td>
+              <td class="code">Check 01</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Website pages load properly and server health check responds</td>
+            </tr>
+          
+            <tr>
+              <td class="num">2</td>
+              <td class="code">Check 02</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Users can sign up, log in, load profile, and log out (blocks bad passwords)</td>
+            </tr>
+          
+            <tr>
+              <td class="num">3</td>
+              <td class="code">Check 03</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Workspaces can be created, renamed, and deleted while protecting boards</td>
+            </tr>
+          
+            <tr>
+              <td class="num">4</td>
+              <td class="code">Check 04</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Active starter board templates load for logged-in users</td>
+            </tr>
+          
+            <tr>
+              <td class="num">5</td>
+              <td class="code">Check 05</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Boards can be created from templates, renamed, moved between workspaces, and deleted</td>
+            </tr>
+          
+            <tr>
+              <td class="num">6</td>
+              <td class="code">Check 06</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>All 7 whiteboard shape types, colors, fonts, mirror, layers, and batch edits save to MySQL</td>
+            </tr>
+          
+            <tr>
+              <td class="num">7</td>
+              <td class="code">Check 07</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Collaborator invites and expiring share links enforce privacy and prevent owner downgrade</td>
+            </tr>
+          
+            <tr>
+              <td class="num">8</td>
+              <td class="code">Check 08</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Board activity history and private personal audit logs stay strictly isolated per user</td>
+            </tr>
+          
+            <tr>
+              <td class="num">9</td>
+              <td class="code">Check 09</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Owner, editor, commenter, and viewer role restrictions block unauthorized edits</td>
+            </tr>
+          </tbody>
+          </table>
+        </section>
+      
+
+    
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Core Backend Test Coverage</h2>
+          <p class="subtitle">Percentage of lines, decision branches, and functions verified across core backend utilities and permission checks.</p>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Module File</th><th>Lines</th><th>Branches</th><th>Functions</th></tr>
+        </thead>
+        <tbody>
+        <tr>
+          <td><code>src/constants/board.constants.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/middleware/auth.middleware.js</code></td>
+          <td>100.00%</td>
+          <td>93.75%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/utils/board-geometry.js</code></td>
+          <td>100.00%</td>
+          <td>93.02%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/utils/crypto.js</code></td>
+          <td>100.00%</td>
+          <td>91.67%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/utils/format.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/utils/validation.js</code></td>
+          <td>100.00%</td>
+          <td>94.94%</td>
+          <td>100.00%</td>
+        </tr>
+      </tbody>
+      </table>
+    </section>
+    
+  </div>
+</body>
+</html>

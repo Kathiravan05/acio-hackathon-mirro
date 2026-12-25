@@ -1,0 +1,256 @@
+# Mirro — API Reference
+
+Complete REST and page-route specification derived directly from `src/app.js` and `src/modules/*`.
+
+- **Base URL:** `http://localhost:3000` (configurable via `PORT` in `.env`)
+- **Authentication Header:** `Authorization: Bearer <token>`
+- **Content-Type:** `application/json` (Express body cap: `1mb`)
+- **Board Role Hierarchy:** `viewer (1) < commenter (2) < editor (3) < owner (4)`
+
+---
+
+## 1. Clean HTML Page Routes (`src/app.js`)
+
+| Method | URL | Auth | Response |
+| --- | --- | --- | --- |
+| `GET` | `/` | Public | `302` redirect to `/login` |
+| `GET` | `/login` | Public | Serves `public/login.html` |
+| `GET` | `/signup` | Public | Serves `public/signup.html` |
+| `GET` | `/dashboard` | Public HTML (client checks `sessionStorage` token) | Serves `public/dashboard.html` |
+| `GET` | `/board/:boardId` | Public HTML (client checks token + `/access`) | Serves `public/board.html` |
+| `GET` | `/share/:token` | Public HTML | Serves `public/share.html` |
+
+---
+
+## 2. Health & Evaluation
+
+### `GET /api/health`
+- **Purpose:** Verify server liveness and inspect eval hook status.
+- **Auth:** Public.
+- **200 OK:**
+  ```json
+  { "ok": true, "evalHooksEnabled": false }
+  ```
+
+### `POST /api/eval/session`
+- **Purpose:** Provision a temporary eval board with 4 role-scoped users and Bearer tokens (`owner`, `editor`, `commenter`, `viewer`).
+- **Auth / Guard:** Public route gated by `ENABLE_EVAL_HOOKS === 'true'`.
+- **201 Created:**
+  ```json
+  {
+    "board_id": "b_a1b2c3d4e5f6",
+    "owner_token": "...",
+    "editor_token": "...",
+    "commenter_token": "...",
+    "viewer_token": "..."
+  }
+  ```
+- **403 Forbidden (default when `ENABLE_EVAL_HOOKS=false`):** `{ "error": "Eval hooks are disabled." }`
+
+---
+
+## 3. Authentication (`/api/auth/*`)
+
+### `POST /api/auth/register` (alias `POST /api/auth/signup`)
+- **Purpose:** Create a new user account, generate a 7-day Bearer session, ensure a `Personal` workspace, and record `auth.signup` in `user_audit_logs`.
+- **Auth:** Public.
+- **Request Body:** `{ "name": "Ava", "email": "ava@example.com", "password": "secret123" }`
+- **Validation Rules:** `name` trimmed (1..120 chars), `email` trimmed/lowercased and contains `@`, `password` min length `6`.
+- **201 Created:**
+  ```json
+  {
+    "token": "<base64url-token>",
+    "user": { "id": "u_...", "name": "Ava", "email": "ava@example.com", "color": "#2563EB" }
+  }
+  ```
+- **Errors:** `400` validation failure, `409` `{ "error": "An account with this email already exists." }`
+
+### `POST /api/auth/login`
+- **Purpose:** Verify credentials using salted `scrypt` + `crypto.timingSafeEqual` and issue a 7-day session token. Records `auth.login` or `auth.login_failed`.
+- **Auth:** Public.
+- **Request Body:** `{ "email": "ava@example.com", "password": "secret123" }`
+- **200 OK:** `{ "token": "<base64url-token>", "user": { "id": "u_...", "name": "Ava", "email": "ava@example.com", "color": "#2563EB" } }`
+- **Errors:** `400` missing fields, `401` `{ "error": "Invalid email or password." }`
+
+### `POST /api/auth/logout`
+- **Purpose:** Delete current hashed session row from `sessions` and audit `auth.logout`.
+- **Auth:** `requireAuth` (`Authorization: Bearer <token>`).
+- **200 OK:** `{ "ok": true }`
+- **Errors:** `401` missing/invalid/expired token.
+
+### `GET /api/auth/me`
+- **Purpose:** Return the authenticated user, their workspaces (auto-creating `Personal` if none), and accessible boards.
+- **Auth:** `requireAuth`.
+- **200 OK:** `{ "user": {...}, "workspaces": [...], "boards": [...] }`
+
+---
+
+## 4. Workspaces (`/api/workspaces*`)
+
+### `GET /api/workspaces`
+- **Purpose:** List workspaces where user is a member; automatically creates `Personal` if empty and backfills unassigned owned boards.
+- **Auth:** `requireAuth`.
+- **200 OK:** `{ "workspaces": [{ "id": "ws_...", "name": "Personal", "ownerId": "u_...", "role": "owner", "boardCount": 2 }] }`
+
+### `POST /api/workspaces`
+- **Purpose:** Create a new workspace owned by the user.
+- **Auth:** `requireAuth`.
+- **Request Body:** `{ "name": "Product Design" }` (trimmed, non-empty, max 120 chars).
+- **201 Created:** `{ "workspace": { "id": "ws_...", "name": "Product Design", "ownerId": "u_...", "role": "owner", "boardCount": 0 } }`
+- **Errors:** `400` `{ "error": "Workspace name is required." }`
+
+### `PATCH /api/workspaces/:workspaceId`
+- **Purpose:** Rename an owned workspace.
+- **Auth:** `requireAuth` (workspace `owner` check in service).
+- **Request Body:** `{ "name": "Engineering" }`
+- **200 OK:** `{ "ok": true, "workspace": { "id": "ws_...", "name": "Engineering" } }`
+- **Errors:** `400` empty name, `403` non-owner, `404` workspace not found.
+
+### `DELETE /api/workspaces/:workspaceId`
+- **Purpose:** Transactionally move all boards in the target workspace into another owned workspace, then delete the workspace. Prevents deleting the user's last remaining workspace.
+- **Auth:** `requireAuth` (workspace `owner` check in service).
+- **200 OK:** `{ "ok": true, "fallbackWorkspaceId": "ws_..." }`
+- **Errors:** `400` last workspace (`"You must keep at least one workspace."`), `403` non-owner, `404` not found.
+
+---
+
+## 5. Templates (`/api/templates`)
+
+### `GET /api/templates`
+- **Purpose:** Return all active MySQL templates (`is_active = 1`), ordered by `sort_order ASC, name ASC`.
+- **Auth:** `requireAuth`.
+- **200 OK:** `{ "templates": [{ "id": "sprint-retro", "name": "Sprint Retrospective", "description": "...", "category": "Agile", "objects": [...] }] }`
+
+---
+
+## 6. Boards (`/api/boards*`)
+
+### `GET /api/boards`
+- **Purpose:** List accessible boards with `role`, `objectCount`, `sharedByName`/`sharedByEmail`, and privacy-guarded `workspaceName` (`null` for non-members of the owner's workspace).
+- **Auth:** `requireAuth`.
+- **200 OK:** `{ "boards": [...] }`
+
+### `POST /api/boards`
+- **Purpose:** Create a blank board (defaulting to `Untitled - <date time>`) or clone starter objects from an active `templateId` inside a MySQL transaction.
+- **Auth:** `requireAuth`.
+- **Request Body:** `{ "name": "Q3 Roadmap", "templateId": "sprint-retro", "workspaceId": "ws_..." }` (all fields optional).
+- **201 Created:** `{ "board": { "id": "b_...", "name": "...", "workspaceId": "ws_...", "workspaceName": "Personal", "role": "owner", "objectCount": 3 } }`
+- **Errors:** `403` unauthorized `workspaceId`, `404` inactive/missing `templateId`.
+
+### `PATCH /api/boards/:boardId`
+- **Purpose:** Rename a board and/or move it to another workspace the owner belongs to.
+- **Auth:** `requireAuth` + `requireBoardRole('owner')`.
+- **Request Body:** `{ "name": "New Title", "workspaceId": "ws_..." }` (at least one valid field required; empty `name` falls back to `Untitled - <date time>`).
+- **200 OK:** `{ "ok": true, "board": { "id": "b_...", "name": "...", "workspaceId": "ws_...", "workspaceName": "..." } }`
+- **Errors:** `400` no valid fields, `403` non-owner or no workspace access, `404` board not found.
+
+### `PATCH /api/boards/:boardId/background`
+- **Purpose:** Update the board's canvas background color (`boards.bg_color`).
+- **Auth:** `requireAuth` + `requireBoardRole('editor')`.
+- **Request Body:** `{ "bgColor": "#1E293B" }` (must match `/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/`).
+- **200 OK:** `{ "ok": true, "bgColor": "#1E293B" }`
+- **Errors:** `400` invalid hex, `403` insufficient board role.
+
+### `DELETE /api/boards/:boardId`
+- **Purpose:** Delete board (cascading members, objects, share links, board activity logs) and record `board.deleted` in `user_audit_logs`.
+- **Auth:** `requireAuth` + `requireBoardRole('owner')`.
+- **200 OK:** `{ "ok": true }`
+
+---
+
+## 7. Board Objects (`/api/boards/:boardId/objects*`)
+
+### `GET /api/boards/:boardId/objects`
+- **Purpose:** Retrieve all board objects ordered by `z_index ASC, created_at ASC, id ASC`.
+- **Auth:** `requireAuth` + `requireBoardRole('viewer')`.
+- **200 OK:** `{ "objects": [{ "id": "obj_...", "boardId": "b_...", "type": "sticky", "x": 80, "y": 80, "w": 220, "h": 180, "text": "...", "color": "#FEF08A", "rotation": 0, "textColor": "#0F172A", "fontFamily": "sans", "fontSize": 0, "isBold": false, "isItalic": false, "bgColor": "", "flipX": false, "flipY": false, "textAlign": "", "textVAlign": "", "zIndex": 0 }] }`
+
+### `POST /api/boards/:boardId/objects`
+- **Purpose:** Create one of the 7 supported object types (`sticky`, `rect`, `ellipse`, `halfcircle`, `text`, `connector`, `frame`).
+- **Auth:** `requireAuth` + `requireBoardRole('editor')`.
+- **Validation Rules:**
+  - `type` must be in `ALLOWED_TYPES` (`400` if provided & invalid; defaults to `sticky`).
+  - `fontFamily` must be in `sans|serif|mono|rounded|hand` (`400` if invalid).
+  - `textAlign` (`''|left|center|right`) and `textVAlign` (`''|top|middle|bottom`) must be valid (`400` if invalid).
+  - `x`/`y` clamped `[-100000, 100000]`; `w`/`h` clamped per type (`connector` keeps signed deltas); `zIndex` defaults to `MAX(z_index) + 1`.
+- **201 Created:** `{ "id": "obj_...", "object": { ... } }`
+
+### `PATCH /api/boards/:boardId/objects/:id`
+- **Purpose:** Partial update of geometry, text, color, rotation, font styling, highlight background, mirror flags, alignment, `zIndex`, or `type`.
+- **Auth:** `requireAuth` + `requireBoardRole('editor')`.
+- **200 OK:** `{ "ok": true, "object": { ...updatedObject } }`
+- **Errors:** `400` invalid style enum or no valid fields, `403` insufficient role, `404` `{ "error": "Object not found." }`.
+
+### `POST /api/boards/:boardId/objects/batch`
+- **Purpose:** Atomically apply up to 500 object updates and up to 500 object deletions inside a single MySQL transaction (used for multi-select moves, frame mirrors, layer reordering, and Undo/Redo).
+- **Auth:** `requireAuth` + `requireBoardRole('editor')`.
+- **Request Body:** `{ "updates": [{ "id": "obj_...", "x": 120, "zIndex": 4 }], "deleteIds": ["obj_old"] }`
+- **Validation Rules:** Rejects empty `{}` (`400`), arrays `> 500` (`400`), or invalid `type`/`fontFamily`/`textAlign`/`textVAlign` upfront before opening a DB connection (`400`).
+- **200 OK:** `{ "ok": true, "updated": 1, "deleted": 1 }`
+
+### `DELETE /api/boards/:boardId/objects/:id`
+- **Purpose:** Delete a single board object and write `object.deleted` to `activity_logs`.
+- **Auth:** `requireAuth` + `requireBoardRole('editor')`.
+- **200 OK:** `{ "ok": true }`
+- **Errors:** `404` `{ "error": "Object not found." }`.
+
+---
+
+## 8. Sharing & Collaborators
+
+### `GET /api/boards/:boardId/access`
+- **Purpose:** Fetch board members (with `invited_by` attribution) and active non-expired share links (only populated when `req.boardRole === 'owner'`).
+- **Auth:** `requireAuth` + `requireBoardRole('viewer')`.
+- **200 OK:** `{ "role": "owner", "members": [...], "shareLinks": [...] }`
+
+### `POST /api/boards/:boardId/members`
+- **Purpose:** Invite an existing registered user by email or update their non-owner role (`editor`, `commenter`, `viewer`).
+- **Auth:** `requireAuth` + `requireBoardRole('owner')`.
+- **Request Body:** `{ "email": "teammate@example.com", "role": "editor" }`
+- **200 OK:** `{ "members": [...] }`
+- **Errors:** `400` invalid email/role or attempting to change owner role, `404` unregistered email.
+
+### `DELETE /api/boards/:boardId/members/:userId`
+- **Purpose:** Remove a non-owner collaborator from the board.
+- **Auth:** `requireAuth` + `requireBoardRole('owner')`.
+- **200 OK:** `{ "members": [...] }`
+- **Errors:** `400` cannot remove board owner, `404` member not found.
+
+### `POST /api/boards/:boardId/share-links`
+- **Purpose:** Generate an expiring invite token (`1..90` days, default `14`) for `editor`, `commenter`, or `viewer`.
+- **Auth:** `requireAuth` + `requireBoardRole('owner')`.
+- **Request Body:** `{ "role": "viewer", "expiresInDays": 14 }`
+- **201 Created:** `{ "shareLink": { "token": "...", "role": "viewer", "expiresAt": 1799999999999 } }`
+- **Errors:** `400` invalid role.
+
+### `DELETE /api/boards/:boardId/share-links/:token`
+- **Purpose:** Revoke an active invite link.
+- **Auth:** `requireAuth` + `requireBoardRole('owner')`.
+- **200 OK:** `{ "ok": true }`
+- **Errors:** `404` `{ "error": "Share link not found." }`.
+
+### `GET /api/share/:token`
+- **Purpose:** Preview non-sensitive invite metadata (`boardName`, `role`, `expiresAt`, `sharedByName`) before login or acceptance.
+- **Auth:** Public.
+- **200 OK:** `{ "boardName": "Sprint Retro", "role": "editor", "expiresAt": 1799999999999, "sharedByName": "Ava" }`
+- **Errors:** `404` `{ "error": "This invite link is invalid or has expired." }`.
+
+### `POST /api/share/:token/join`
+- **Purpose:** Add signed-in user to board (or upgrade their role without ever downgrading a higher existing role).
+- **Auth:** `requireAuth`.
+- **200 OK:** `{ "boardId": "b_...", "role": "editor" }`
+- **Errors:** `404` invalid or expired link.
+
+---
+
+## 9. Activity & Private Audit Logs
+
+### `GET /api/boards/:boardId/logs?limit=50`
+- **Purpose:** Return newest shared activity logs for the board (`limit` clamped `1..200`, default `50`).
+- **Auth:** `requireAuth` + `requireBoardRole('viewer')`.
+- **200 OK:** `{ "logs": [{ "id": "act_...", "boardId": "b_...", "userId": "u_...", "userName": "Ava", "userColor": "#2563EB", "action": "object.added", "details": "...", "createdAt": 1799999999999 }] }`
+
+### `GET /api/audit-logs?limit=50`
+- **Purpose:** Return private account-wide audit logs strictly filtered to `req.user.id` (`limit` clamped `1..200`, default `50`).
+- **Auth:** `requireAuth`.
+- **200 OK:** `{ "logs": [{ "id": "aud_...", "boardId": "b_..." | null, "boardName": "..." | null, "action": "auth.login", "details": "Signed in", "createdAt": 1799999999999 }] }`

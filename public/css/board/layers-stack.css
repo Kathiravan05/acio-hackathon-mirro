@@ -1,0 +1,316 @@
+/* Canvas hint, zoom controls, layers panel, hidden badge, and stack popover */
+/* Subtle bottom-left mode hint */
+.canvas-hint {
+  position: absolute;
+  left: 16px;
+  bottom: 18px;
+  font-size: 12px;
+  color: #64748b;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 5px 10px;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.canvas-hint:empty {
+  display: none;
+}
+
+/* Floating Zoom Controls */
+.zoom-controls {
+  position: fixed;
+  right: 20px;
+  bottom: 18px;
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+  z-index: 25;
+}
+
+.zoom-btn,
+.zoom-label {
+  height: 34px;
+  border: none;
+  background: transparent;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0 11px;
+}
+
+.zoom-btn:hover,
+.zoom-label:hover {
+  background: #f1f5f9;
+}
+
+.zoom-label {
+  min-width: 56px;
+  border-left: 1px solid #e2e8f0;
+  border-right: 1px solid #e2e8f0;
+}
+
+.zoom-fit {
+  border-left: 1px solid #e2e8f0;
+}
+
+
+/* Layers Panel & Hidden-Object Warning Badge */
+.layers-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.layers-badge[hidden] {
+  display: none;
+}
+
+.layers-panel {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 268px;
+  max-height: calc(100% - 76px);
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+  z-index: 28;
+  overflow: hidden;
+}
+
+.layers-panel[hidden] {
+  display: none;
+}
+
+.layers-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+}
+
+.layers-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.layers-close-btn {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 18px;
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.layers-close-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.layers-sub {
+  padding: 0 12px 8px;
+  font-size: 11px;
+  color: #64748b;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.layers-list {
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.layers-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  user-select: none;
+}
+
+.layer-row:hover {
+  background: #f1f5f9;
+}
+
+.layer-row.selected {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.layer-row.is-hidden-obj {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.layer-row.is-hidden-obj.selected {
+  background: #eff6ff;
+  border-color: #60a5fa;
+}
+
+.layer-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.25);
+  flex-shrink: 0;
+}
+
+.layer-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.layer-name-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.layer-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layer-type {
+  font-size: 10px;
+  color: #64748b;
+}
+
+.layer-hidden-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #b45309;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  border-radius: 999px;
+  padding: 0 5px;
+  flex-shrink: 0;
+}
+
+.layer-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.layer-act-btn {
+  width: 22px;
+  height: 22px;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.layer-act-btn:hover:not(:disabled) {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.layer-act-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+/* On-canvas floating stack popover (opened from "N behind" badge or right-click) */
+.stack-popover {
+  position: absolute;
+  width: 262px;
+  max-height: 290px;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid #f59e0b;
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+  z-index: 34;
+  overflow: hidden;
+}
+
+.stack-popover[hidden] {
+  display: none;
+}
+
+.stack-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 4px;
+  background: #fffbeb;
+}
+
+.stack-popover-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.stack-popover-sub {
+  padding: 0 10px 6px;
+  font-size: 11px;
+  color: #b45309;
+  background: #fffbeb;
+  border-bottom: 1px solid #fde68a;
+}
+
+.stack-popover-list {
+  overflow-y: auto;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+

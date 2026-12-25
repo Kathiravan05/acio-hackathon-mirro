@@ -4,8 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mirro — Board</title>
-  <link rel="stylesheet" href="/css/style.css" />
-  <link rel="stylesheet" href="/css/board.css" />
+  <link rel="stylesheet" href="/css/base/style.css" />
+  <link rel="stylesheet" href="/css/board/layout.css" />
+  <link rel="stylesheet" href="/css/board/selection-bar.css" />
+  <link rel="stylesheet" href="/css/board/share-access.css" />
+  <link rel="stylesheet" href="/css/board/layers-stack.css" />
   <script>
     if (!sessionStorage.getItem('mirro_token')) {
       window.location.replace('/login?next=' + encodeURIComponent(window.location.pathname));
@@ -29,23 +32,182 @@
     </div>
 
     <div class="topbar-right">
+      <div id="bgControlWrap" class="bg-control-wrap" hidden>
+        <button type="button" id="bgMenuBtn" class="btn-tool" title="Change canvas background color">
+          <span id="bgSwatchPreview" class="bg-swatch-preview"></span>Bg
+        </button>
+        <div id="bgPopover" class="bg-popover" hidden>
+          <span class="bg-popover-title">Board background</span>
+          <div id="bgPalette" class="bg-palette"></div>
+          <label class="bg-custom-row">
+            <span>Custom</span>
+            <input type="color" id="bgColorPicker" class="color-picker-input" value="#F8FAFC" aria-label="Custom board background color" />
+          </label>
+        </div>
+      </div>
+      <button type="button" id="layersBtn" class="btn-tool" title="Show/hide layers panel (find hidden objects)">Layers<span id="layersHiddenBadge" class="layers-badge" hidden>0</span></button>
       <button type="button" id="undoBtn" class="btn-tool" title="Undo (Ctrl+Z)" disabled>↩ Undo</button>
       <button type="button" id="redoBtn" class="btn-tool" title="Redo (Ctrl+Y)" disabled>↪ Redo</button>
       <button type="button" id="activityBtn" class="btn-tool" title="View board activity log">Activity</button>
       <button type="button" id="shareBtn" class="btn-tool">Share</button>
-      <button type="button" id="addStickyBtn" class="btn-tool btn-primary">+ Add Sticky</button>
       <button type="button" id="logoutBtn" class="btn-tool">Sign Out</button>
     </div>
   </header>
 
   <main id="viewport" class="board-viewport">
-    <div id="canvas" class="board-canvas"></div>
+    <canvas id="boardCanvas" class="board-canvas-el" aria-label="Whiteboard canvas"></canvas>
+
+    <aside id="toolRail" class="tool-rail" aria-label="Board tools">
+      <button type="button" class="rail-btn active" data-tool="select" title="Select &amp; Multi-Select (V)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3l14 9-6.5 1.5L9.5 20z"/></svg>
+      </button>
+      <button type="button" class="rail-btn" data-tool="hand" title="Pan Canvas (H or hold Space)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8a6 6 0 0 0 12 0v-3a2 2 0 0 0-4 0"/></svg>
+      </button>
+      <div class="rail-sep"></div>
+      <button type="button" class="rail-btn edit-only" data-tool="sticky" title="Sticky Note (S)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 4h16v11l-5 5H4z"/><path d="M15 20v-5h5"/></svg>
+      </button>
+      <button type="button" class="rail-btn edit-only" data-tool="rect" title="Rectangle (R)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="6" width="16" height="12" rx="2"/></svg>
+      </button>
+      <button type="button" class="rail-btn edit-only" data-tool="ellipse" title="Ellipse (O)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="8.5" ry="6.5"/></svg>
+      </button>
+      <button type="button" class="rail-btn edit-only" data-tool="halfcircle" title="Half Circle (D)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3.5 16a8.5 8.5 0 0 1 17 0z"/></svg>
+      </button>
+      <button type="button" class="rail-btn edit-only" data-tool="text" title="Text (T)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6h14"/><path d="M12 6v13"/><path d="M9 19h6"/></svg>
+      </button>
+      <button type="button" class="rail-btn edit-only" data-tool="connector" title="Connector Arrow (L)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5"/><path d="M11 5h8v8"/></svg>
+      </button>
+      <button type="button" class="rail-btn edit-only" data-tool="frame" title="Frame Container (F)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2"><rect x="4" y="6" width="16" height="13" rx="2"/></svg>
+      </button>
+    </aside>
+
+    <div id="selectionBar" class="selection-bar" hidden>
+      <span id="selectionLabel" class="selection-label">1 selected</span>
+
+      <div id="fillGroup" class="sel-group" title="Fill / background color">
+        <span id="fillGroupTag" class="sel-group-tag">Fill</span>
+        <div id="colorPalette" class="selection-colors"></div>
+        <label class="color-picker-wrap" title="Custom fill / background color">
+          <input type="color" id="fillColorPicker" class="color-picker-input" value="#FEF08A" aria-label="Custom fill color" />
+        </label>
+        <button type="button" id="clearTextBgBtn" class="btn-sel btn-sel-icon" title="Clear text background" hidden>×</button>
+      </div>
+
+      <div id="textColorGroup" class="sel-group" title="Text color">
+        <span class="sel-group-tag">A</span>
+        <div id="textColorPalette" class="selection-colors"></div>
+        <label class="color-picker-wrap" title="Custom text color">
+          <input type="color" id="textColorPicker" class="color-picker-input" value="#0F172A" aria-label="Custom text color" />
+        </label>
+      </div>
+
+      <div id="fontGroup" class="sel-group">
+        <select id="fontFamilySelect" class="sel-select" title="Font family" aria-label="Font family">
+          <option value="sans">Sans</option>
+          <option value="serif">Serif</option>
+          <option value="mono">Mono</option>
+          <option value="rounded">Rounded</option>
+          <option value="hand">Hand</option>
+        </select>
+        <button type="button" id="fontDecBtn" class="btn-sel btn-sel-icon" title="Decrease font size">A−</button>
+        <select id="fontSizeSelect" class="sel-select sel-select-sm" title="Font size" aria-label="Font size">
+          <option value="0">Auto</option>
+          <option value="12">12</option>
+          <option value="14">14</option>
+          <option value="16">16</option>
+          <option value="18">18</option>
+          <option value="24">24</option>
+          <option value="32">32</option>
+          <option value="40">40</option>
+        </select>
+        <button type="button" id="fontIncBtn" class="btn-sel btn-sel-icon" title="Increase font size">A+</button>
+        <button type="button" id="boldBtn" class="btn-sel btn-sel-icon btn-sel-bold" title="Bold">B</button>
+        <button type="button" id="italicBtn" class="btn-sel btn-sel-icon btn-sel-italic" title="Italic">I</button>
+      </div>
+
+      <div id="alignGroup" class="sel-group" title="Text alignment">
+        <button type="button" id="alignLeftBtn" class="btn-sel btn-sel-icon btn-sel-svg" title="Align text left" aria-label="Align text left">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 3.5h12M2 7h8M2 10.5h12M2 14h6"/></svg>
+        </button>
+        <button type="button" id="alignCenterBtn" class="btn-sel btn-sel-icon btn-sel-svg" title="Align text center horizontally" aria-label="Align text center">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 3.5h12M4 7h8M2 10.5h12M5 14h6"/></svg>
+        </button>
+        <button type="button" id="alignRightBtn" class="btn-sel btn-sel-icon btn-sel-svg" title="Align text right" aria-label="Align text right">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 3.5h12M6 7h8M2 10.5h12M8 14h6"/></svg>
+        </button>
+        <span class="align-sep" aria-hidden="true"></span>
+        <button type="button" id="valignTopBtn" class="btn-sel btn-sel-icon btn-sel-svg" title="Align text top" aria-label="Align text top">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2.5h12"/><path d="M8 5.5v8"/><path d="M5.5 8L8 5.5 10.5 8"/></svg>
+        </button>
+        <button type="button" id="valignMiddleBtn" class="btn-sel btn-sel-icon btn-sel-svg" title="Align text middle vertically" aria-label="Align text middle">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 8h12"/><path d="M5 4.5h6M5 11.5h6"/></svg>
+        </button>
+        <button type="button" id="valignBottomBtn" class="btn-sel btn-sel-icon btn-sel-svg" title="Align text bottom" aria-label="Align text bottom">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13.5h12"/><path d="M8 2.5v8"/><path d="M5.5 8L8 10.5 10.5 8"/></svg>
+        </button>
+      </div>
+
+      <div id="transformGroup" class="sel-group">
+        <button type="button" id="rotateStepBtn" class="btn-sel" title="Rotate +45° (or drag the top handle on canvas)">↻ 45°</button>
+        <button type="button" id="rotateResetBtn" class="btn-sel btn-sel-angle" title="Click to reset rotation to 0°" hidden>0°</button>
+        <button type="button" id="flipXBtn" class="btn-sel btn-sel-icon" title="Mirror horizontally (flips text &amp; objects inside frame)">↔</button>
+        <button type="button" id="flipYBtn" class="btn-sel btn-sel-icon" title="Mirror vertically (flips text &amp; objects inside frame)">↕</button>
+      </div>
+
+      <div id="layerGroup" class="sel-group" title="Arrange layer order">
+        <span class="sel-group-tag">Layer</span>
+        <button type="button" id="bringFrontBtn" class="btn-sel btn-sel-icon" title="Bring to front (Ctrl+Shift+])" aria-label="Bring to front">⤒</button>
+        <button type="button" id="bringForwardBtn" class="btn-sel btn-sel-icon" title="Bring forward (Ctrl+])" aria-label="Bring forward">↑</button>
+        <button type="button" id="sendBackwardBtn" class="btn-sel btn-sel-icon" title="Send backward (Ctrl+[)" aria-label="Send backward">↓</button>
+        <button type="button" id="sendBackBtn" class="btn-sel btn-sel-icon" title="Send to back (Ctrl+Shift+[)" aria-label="Send to back">⤓</button>
+      </div>
+
+      <button type="button" id="editSelectedBtn" class="btn-sel" title="Edit text (Enter)">Edit</button>
+      <button type="button" id="deleteSelectedBtn" class="btn-sel btn-sel-danger" title="Delete selected (Del)">Delete</button>
+    </div>
+
+    <textarea
+      id="inlineEditor"
+      class="inline-editor"
+      hidden
+      aria-label="Edit object text"
+      maxlength="5000"
+    ></textarea>
+
+    <div id="canvasHint" class="canvas-hint"></div>
+
+    <aside id="layersPanel" class="layers-panel" hidden aria-label="Board layers">
+      <div class="layers-header">
+        <span class="layers-title">Layers</span>
+        <button type="button" id="layersCloseBtn" class="layers-close-btn" aria-label="Close layers panel">×</button>
+      </div>
+      <div id="layersSub" class="layers-sub">Top to bottom · Hover to reveal · Right-click or Alt+Click canvas</div>
+      <div id="layersList" class="layers-list"></div>
+    </aside>
+
+    <div id="stackPopover" class="stack-popover" hidden role="dialog" aria-label="Stacked objects">
+      <div class="stack-popover-header">
+        <span id="stackPopoverTitle" class="stack-popover-title">Stacked here</span>
+        <button type="button" id="stackPopoverCloseBtn" class="layers-close-btn" aria-label="Close stacked objects">×</button>
+      </div>
+      <div class="stack-popover-sub">Hover to preview · Click to select</div>
+      <div id="stackPopoverList" class="stack-popover-list"></div>
+    </div>
+
     <div class="zoom-controls" aria-label="Canvas zoom controls">
       <button type="button" id="zoomOutBtn" class="zoom-btn" title="Zoom out (Ctrl+-)">−</button>
       <button type="button" id="zoomResetBtn" class="zoom-label" title="Reset zoom to 100% (Ctrl+0)">100%</button>
       <button type="button" id="zoomInBtn" class="zoom-btn" title="Zoom in (Ctrl++)">+</button>
-      <button type="button" id="zoomFitBtn" class="zoom-btn zoom-fit" title="Fit all notes on screen">Fit</button>
+      <button type="button" id="zoomFitBtn" class="zoom-btn zoom-fit" title="Fit all objects on screen">Fit</button>
     </div>
+
     <section id="accessDenied" class="access-denied" hidden aria-live="polite">
       <div class="access-denied-card">
         <h1 class="access-denied-title">You don't have access to this board</h1>
@@ -59,11 +221,19 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="/js/api.js"></script>
-  <script src="/js/confirm.js"></script>
-  <script src="/js/undo.js"></script>
-  <script src="/js/share.js"></script>
-  <script src="/js/logs.js"></script>
-  <script src="/js/board.js"></script>
+  <script src="/js/core/api.js"></script>
+  <script src="/js/components/confirm.js"></script>
+  <script src="/js/core/undo.js"></script>
+  <script src="/js/components/share.js"></script>
+  <script src="/js/components/logs.js"></script>
+  <script src="/js/board/state.js"></script>
+  <script src="/js/board/geometry.js"></script>
+  <script src="/js/board/renderer.js"></script>
+  <script src="/js/board/hit-testing.js"></script>
+  <script src="/js/board/api-sync.js"></script>
+  <script src="/js/board/layers-stack.js"></script>
+  <script src="/js/board/editor.js"></script>
+  <script src="/js/board/interactions.js"></script>
+  <script src="/js/board/init.js"></script>
 </body>
 </html>

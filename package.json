@@ -3,19 +3,20 @@
   "version": "1.0.0",
   "description": "Mirro collaborative whiteboard (HTML + CSS + JS + Express 5 + MySQL)",
   "type": "module",
-  "main": "server/server.js",
+  "main": "server.js",
   "scripts": {
-    "start": "node --max-old-space-size=256 server/server.js",
-    "start:lowmem": "node --max-old-space-size=160 server/server.js",
-	"test": "node --test tests/unit.test.js",
-    "test:api": "node --test tests/api-rbac.test.js"
+    "start": "node --max-old-space-size=256 server.js",
+    "start:lowmem": "node --max-old-space-size=160 server.js",
+    "test": "node tests/run-all.mjs",
+    "test:all": "node tests/run-all.mjs",
+    "test:smoke": "node --test --test-reporter=spec tests/unit.test.js",
+    "test:qa": "node --test --test-reporter=spec tests/unit/auth.test.js tests/unit/validation.test.js tests/unit/business-logic.test.js tests/unit/client-modules.test.js tests/integration/database.test.js",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/constants/board.constants.js --test-coverage-include=src/middleware/auth.middleware.js --test-coverage-include=src/utils/crypto.js --test-coverage-include=src/utils/validation.js --test-coverage-include=src/utils/board-geometry.js --test-coverage-include=src/utils/format.js tests/unit/auth.test.js tests/unit/validation.test.js tests/unit/business-logic.test.js tests/unit/client-modules.test.js tests/integration/database.test.js",
+    "test:api": "node --test --test-reporter=spec tests/api-rbac.test.js"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "dependencies": {
-    "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "mysql2": "^3.27.0"
+    "dotenv": "^17.0.0",
+    "express": "^5.1.0",
+    "mysql2": "^3.14.0"
   }
 }

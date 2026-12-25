@@ -28,9 +28,15 @@ async function request(method, path, { token, body, redirect = 'follow' } = {}) 
   return { status: res.status, headers: res.headers, data };
 }
 
-test('All endpoints & M1 features: success + fail/error cases', async (t) => {
+function showApiCase(num, testing, returned) {
+  if (process.env.MIRRO_VERBOSE !== '1') return;
+  console.log(`\n  [API ${String(num).padStart(2, '0')}/09] Testing : ${testing}`);
+  console.log(`                Returned: ${returned}`);
+}
+
+test('Live Server, Database & Multi-User Board Checks', async (t) => {
   // 1. Health & HTML page routes
-  await t.test('health and HTML page routes', async () => {
+  await t.test('01. Website pages load properly and server health check responds', async () => {
     const health = await request('GET', '/api/health');
     assert.equal(health.status, 200);
     assert.equal(health.data.ok, true);
@@ -49,6 +55,11 @@ test('All endpoints & M1 features: success + fail/error cases', async (t) => {
       assert.equal(res.status, 200, `${page} should return 200 HTML`);
       assert.match(String(res.headers.get('content-type') || ''), /text\/html/i);
     }
+    showApiCase(
+      1,
+      'GET /api/health, GET / redirect, and HTML routes (/login, /signup, /dashboard, /board/:id, /share/:token)',
+      `health=${health.status} (ok=${health.data.ok}, evalHooksEnabled=${health.data.evalHooksEnabled}), root=${root.status}->${root.headers.get('location')}, htmlPages=5/5 200`,
+    );
   });
 
   // Shared state across feature subtests
@@ -67,7 +78,7 @@ test('All endpoints & M1 features: success + fail/error cases', async (t) => {
 
   try {
     // 2. Auth: register, login, me, logout
-    await t.test('auth register/login/me/logout (success + fail)', async () => {
+    await t.test('02. Users can sign up, log in, load profile, and log out (blocks bad passwords)', async () => {
       // Register fail: invalid input
       const badReg = await request('POST', '/api/auth/register', {
         body: { name: '', email: 'not-an-email', password: '123' },
@@ -131,10 +142,15 @@ test('All endpoints & M1 features: success + fail/error cases', async (t) => {
       assert.equal(logoutOk.status, 200);
       const afterLogout = await request('GET', '/api/auth/me', { token: regA.data.token });
       assert.equal(afterLogout.status, 401);
+      showApiCase(
+        2,
+        'Auth register/signup/login/me/logout (invalid, duplicate, wrong password, missing/revoked token, valid)',
+        `badReg=${badReg.status}, regA=${regA.status}, regB=${regB.status}, dup=${dupReg.status}, badLogin=${badLogin.status}, login=${goodLogin.status}, meNoAuth=${meNoAuth.status}, meBad=${meBadAuth.status}, meOk=${meA.status}, logoutFail=${logoutFail.status}, logoutOk=${logoutOk.status}, afterLogout=${afterLogout.status}`,
+      );
     });
 
     // 3. Workspaces CRUD
-    await t.test('workspaces CRUD (success + fail)', async () => {
+    await t.test('03. Workspaces can be created, renamed, and deleted while protecting boards', async () => {
       assert.equal((await request('GET', '/api/workspaces')).status, 401);
       const listOk = await request('GET', '/api/workspaces', { token: tokenA });
       assert.equal(listOk.status, 200);
@@ -186,18 +202,28 @@ test('All endpoints & M1 features: success + fail/error cases', async (t) => {
       const wsDefaultB = meB.data.workspaces[0].id;
       const delLast = await request('DELETE', `/api/workspaces/${wsDefaultB}`, { token: tokenB });
       assert.equal(delLast.status, 400);
+      showApiCase(
+        3,
+        'Workspaces GET/POST/PATCH/DELETE (unauth, blank, other user isolation, delete last workspace guard)',
+        `listOk=${listOk.status} (count=${listOk.data.workspaces.length}), createFail=${createFail.status}, createOk=${createOk.status}, renameBlank=${renameBlank.status}, renameOther=${renameOther.status}, renameOk=${renameOk.status} ("${renameOk.data.workspace.name}"), delOther=${delOther.status}, delLast=${delLast.status}`,
+      );
     });
 
     // 4. Templates
-    await t.test('templates (success + fail)', async () => {
+    await t.test('04. Active starter board templates load for logged-in users', async () => {
       assert.equal((await request('GET', '/api/templates')).status, 401);
       const ok = await request('GET', '/api/templates', { token: tokenA });
       assert.equal(ok.status, 200);
       assert.ok(Array.isArray(ok.data.templates));
+      showApiCase(
+        4,
+        'GET /api/templates (unauth 401 + authenticated list)',
+        `unauth=401, ok=${ok.status} (templates=${ok.data.templates.length})`,
+      );
     });
 
     // 5. Boards CRUD & Move Board between workspaces
-    await t.test('boards CRUD and move workspace (success + fail)', async () => {
+    await t.test('05. Boards can be created from templates, renamed, moved between workspaces, and deleted', async () => {
       assert.equal((await request('GET', '/api/boards')).status, 401);
       assert.equal((await request('POST', '/api/boards', { body: { name: 'NoAuth' } })).status, 401);
 
@@ -264,41 +290,358 @@ test('All endpoints & M1 features: success + fail/error cases', async (t) => {
       assert.ok(stillThere, 'Board must survive workspace deletion');
       assert.equal(stillThere.workspaceId, wsDefaultA);
       wsTeamA = '';
+      showApiCase(
+        5,
+        'Boards CRUD, default Untitled name, move workspace, non-member 403, and safe fallback on workspace delete',
+        `badWs=${badWs.status}, created=${created.status} ("${created.data.board.name}"), otherRename=${otherRename.status}, otherDel=${otherDel.status}, renamed=${renamed.status} ("${renamed.data.board.name}"), badMove=${badMove.status}, moved=${moved.status}->"${moved.data.board.workspaceName}", afterWsDel=board survived in default workspace`,
+      );
     });
 
-    // 6. Objects CRUD & Non-member access
-    await t.test('objects CRUD and non-member 403 (success + fail)', async () => {
+    // 6. Objects CRUD, all 7 M2 object types, batch endpoint & non-member access
+    await t.test('06. All 7 whiteboard shape types, colors, fonts, mirror, layers, and batch edits save to MySQL', async () => {
       assert.equal((await request('GET', `/api/boards/${boardId}/objects`)).status, 401);
       assert.equal(
         (await request('GET', `/api/boards/${boardId}/objects`, { token: tokenB })).status,
         403,
       );
 
-      // Create object success (negative coordinates supported)
-      const created = await request('POST', `/api/boards/${boardId}/objects`, {
+      // Fail: invalid object type or fontFamily on POST
+      const badType = await request('POST', `/api/boards/${boardId}/objects`, {
         token: tokenA,
-        body: { type: 'sticky', x: -120, y: 80, w: 220, h: 180, text: 'Hello' },
+        body: { type: 'invalid_shape', x: 0, y: 0 },
       });
-      assert.equal(created.status, 201);
-      const objId = created.data.id;
+      assert.equal(badType.status, 400);
 
-      // Read objects success
+      const badFont = await request('POST', `/api/boards/${boardId}/objects`, {
+        token: tokenA,
+        body: { type: 'sticky', fontFamily: 'invalid_font' },
+      });
+      assert.equal(badFont.status, 400);
+
+      // Success: create all 7 M2 object types (including halfcircle, signed connector delta, rotation & style)
+      const createdByType = {};
+      const samples = [
+        { type: 'sticky', x: -120, y: 80, w: 220, h: 180, text: 'Hello sticky' },
+        { type: 'rect', x: 160, y: 80, w: 220, h: 140, text: 'Box' },
+        { type: 'ellipse', x: 440, y: 80, w: 190, h: 140, text: 'Oval' },
+        {
+          type: 'halfcircle',
+          x: 440,
+          y: 260,
+          w: 200,
+          h: 120,
+          text: 'Dome',
+          color: '#DDD6FE',
+          textColor: '#4C1D95',
+          fontFamily: 'serif',
+          fontSize: 18,
+          isBold: true,
+          isItalic: true,
+          flipX: false,
+          flipY: true,
+          rotation: 45,
+        },
+        {
+          type: 'text',
+          x: 160,
+          y: -40,
+          w: 220,
+          h: 48,
+          text: 'Heading',
+          isBold: true,
+          isItalic: true,
+          bgColor: '#fef08a',
+        },
+        { type: 'connector', x: 400, y: 200, w: -180, h: -60, color: '#334155' },
+        { type: 'frame', x: -180, y: -90, w: 900, h: 420, text: 'Sprint Frame' },
+      ];
+      for (const sample of samples) {
+        const res = await request('POST', `/api/boards/${boardId}/objects`, {
+          token: tokenA,
+          body: sample,
+        });
+        assert.equal(res.status, 201, `Creating ${sample.type} should return 201`);
+        assert.equal(res.data.object.type, sample.type);
+        createdByType[sample.type] = res.data.object;
+      }
+      assert.equal(createdByType.connector.w, -180);
+      assert.equal(createdByType.connector.h, -60);
+      assert.equal(createdByType.halfcircle.rotation, 45);
+      assert.equal(createdByType.halfcircle.textColor, '#4C1D95');
+      assert.equal(createdByType.halfcircle.fontFamily, 'serif');
+      assert.equal(createdByType.halfcircle.fontSize, 18);
+      assert.equal(createdByType.halfcircle.isBold, true);
+      assert.equal(createdByType.halfcircle.isItalic, true);
+      assert.equal(createdByType.halfcircle.flipX, false);
+      assert.equal(createdByType.halfcircle.flipY, true);
+      assert.equal(createdByType.text.bgColor, '#FEF08A');
+      assert.equal(createdByType.text.isBold, true);
+      assert.equal(createdByType.text.isItalic, true);
+
+      const objId = createdByType.sticky.id;
+
+      // Read objects success (all 7 present, with strict JS booleans & bgColor)
       const readOk = await request('GET', `/api/boards/${boardId}/objects`, { token: tokenA });
       assert.equal(readOk.status, 200);
-      assert.ok(readOk.data.objects.some((o) => o.id === objId));
+      assert.equal(readOk.data.objects.length, 7);
+      const readHalf = readOk.data.objects.find((o) => o.id === createdByType.halfcircle.id);
+      assert.strictEqual(readHalf.isBold, true);
+      assert.strictEqual(readHalf.isItalic, true);
+      assert.strictEqual(readHalf.flipX, false);
+      assert.strictEqual(readHalf.flipY, true);
+      const readText = readOk.data.objects.find((o) => o.id === createdByType.text.id);
+      assert.equal(readText.bgColor, '#FEF08A');
 
-      // Patch fail (missing object) + success
-      const patchMissing = await request('PATCH', `/api/boards/${boardId}/objects/obj_missing`, {
-        token: tokenA,
-        body: { text: 'Nope' },
-      });
-      assert.equal(patchMissing.status, 404);
+      // Patch fail (missing object, invalid type, invalid fontFamily, empty body) + success (returns updated object)
+      assert.equal(
+        (await request('PATCH', `/api/boards/${boardId}/objects/obj_missing`, {
+          token: tokenA,
+          body: { text: 'Nope' },
+        })).status,
+        404,
+      );
+      assert.equal(
+        (await request('PATCH', `/api/boards/${boardId}/objects/${objId}`, {
+          token: tokenA,
+          body: { type: 'bad_type' },
+        })).status,
+        400,
+      );
+      assert.equal(
+        (await request('PATCH', `/api/boards/${boardId}/objects/${objId}`, {
+          token: tokenA,
+          body: { fontFamily: 'comic_unknown' },
+        })).status,
+        400,
+      );
+      assert.equal(
+        (await request('PATCH', `/api/boards/${boardId}/objects/${objId}`, {
+          token: tokenA,
+          body: {},
+        })).status,
+        400,
+      );
 
       const patchOk = await request('PATCH', `/api/boards/${boardId}/objects/${objId}`, {
         token: tokenA,
-        body: { text: 'Updated' },
+        body: {
+          text: 'Updated',
+          color: '#1E293B',
+          textColor: '#FFFFFF',
+          fontFamily: 'mono',
+          fontSize: 24,
+          isBold: true,
+          isItalic: true,
+          bgColor: '#0f172a',
+          flipX: true,
+          flipY: false,
+          textAlign: 'right',
+          textVAlign: 'bottom',
+          rotation: -45,
+        },
       });
       assert.equal(patchOk.status, 200);
+      assert.equal(patchOk.data.object.text, 'Updated');
+      assert.equal(patchOk.data.object.color, '#1E293B');
+      assert.equal(patchOk.data.object.textColor, '#FFFFFF');
+      assert.equal(patchOk.data.object.fontFamily, 'mono');
+      assert.equal(patchOk.data.object.fontSize, 24);
+      assert.strictEqual(patchOk.data.object.isBold, true);
+      assert.strictEqual(patchOk.data.object.isItalic, true);
+      assert.equal(patchOk.data.object.bgColor, '#0F172A');
+      assert.strictEqual(patchOk.data.object.flipX, true);
+      assert.strictEqual(patchOk.data.object.flipY, false);
+      assert.equal(patchOk.data.object.textAlign, 'right');
+      assert.equal(patchOk.data.object.textVAlign, 'bottom');
+      assert.equal(patchOk.data.object.rotation, 315);
+
+      // Invalid textAlign / textVAlign must return 400
+      assert.equal(
+        (await request('POST', `/api/boards/${boardId}/objects`, {
+          token: tokenA,
+          body: { type: 'sticky', textAlign: 'justify' },
+        })).status,
+        400,
+      );
+      assert.equal(
+        (await request('PATCH', `/api/boards/${boardId}/objects/${objId}`, {
+          token: tokenA,
+          body: { textVAlign: 'baseline' },
+        })).status,
+        400,
+      );
+
+      // Clear text object bgColor back to ''
+      const clearBg = await request('PATCH', `/api/boards/${boardId}/objects/${createdByType.text.id}`, {
+        token: tokenA,
+        body: { bgColor: '' },
+      });
+      assert.equal(clearBg.status, 200);
+      assert.equal(clearBg.data.object.bgColor, '');
+
+      // Board canvas background color (401 unauth, 403 non-member, 400 invalid, 200 valid + persists in /api/auth/me)
+      assert.equal(
+        (await request('PATCH', `/api/boards/${boardId}/background`, {
+          body: { bgColor: '#1E293B' },
+        })).status,
+        401,
+      );
+      assert.equal(
+        (await request('PATCH', `/api/boards/${boardId}/background`, {
+          token: tokenB,
+          body: { bgColor: '#1E293B' },
+        })).status,
+        403,
+      );
+      assert.equal(
+        (await request('PATCH', `/api/boards/${boardId}/background`, {
+          token: tokenA,
+          body: { bgColor: 'not-a-hex' },
+        })).status,
+        400,
+      );
+      const bgOk = await request('PATCH', `/api/boards/${boardId}/background`, {
+        token: tokenA,
+        body: { bgColor: '#1e293b' },
+      });
+      assert.equal(bgOk.status, 200);
+      assert.equal(bgOk.data.bgColor, '#1E293B');
+
+      const meAfterBg = await request('GET', '/api/auth/me', { token: tokenA });
+      assert.equal(meAfterBg.status, 200);
+      const updatedBoard = meAfterBg.data.boards.find((b) => b.id === boardId);
+      assert.ok(updatedBoard);
+      assert.equal(updatedBoard.bgColor, '#1E293B');
+
+      // Reset board background back to default
+      const bgReset = await request('PATCH', `/api/boards/${boardId}/background`, {
+        token: tokenA,
+        body: { bgColor: '#F8FAFC' },
+      });
+      assert.equal(bgReset.status, 200);
+      assert.equal(bgReset.data.bgColor, '#F8FAFC');
+
+      // Batch endpoint fail (no auth, non-member, empty payload, >500 items)
+      assert.equal(
+        (await request('POST', `/api/boards/${boardId}/objects/batch`, {
+          body: { deleteIds: [objId] },
+        })).status,
+        401,
+      );
+      assert.equal(
+        (await request('POST', `/api/boards/${boardId}/objects/batch`, {
+          token: tokenB,
+          body: { deleteIds: [objId] },
+        })).status,
+        403,
+      );
+      assert.equal(
+        (await request('POST', `/api/boards/${boardId}/objects/batch`, {
+          token: tokenA,
+          body: {},
+        })).status,
+        400,
+      );
+      assert.equal(
+        (await request('POST', `/api/boards/${boardId}/objects/batch`, {
+          token: tokenA,
+          body: { deleteIds: Array.from({ length: 501 }, (_, i) => `obj_${i}`) },
+        })).status,
+        400,
+      );
+      assert.equal(
+        (await request('POST', `/api/boards/${boardId}/objects/batch`, {
+          token: tokenA,
+          body: { updates: [{ id: createdByType.rect.id, fontFamily: 'invalid_font' }] },
+        })).status,
+        400,
+      );
+      assert.equal(
+        (await request('POST', `/api/boards/${boardId}/objects/batch`, {
+          token: tokenA,
+          body: { updates: [{ id: createdByType.rect.id, textAlign: 'justify' }] },
+        })).status,
+        400,
+      );
+      assert.equal(
+        (await request('POST', `/api/boards/${boardId}/objects/batch`, {
+          token: tokenA,
+          body: { updates: [{ id: createdByType.rect.id, textVAlign: 'baseline' }] },
+        })).status,
+        400,
+      );
+
+      // Batch update success (multi-select move, color, text color, font, bold/italic, bg, mirror, rotation)
+      const batchUpdate = await request('POST', `/api/boards/${boardId}/objects/batch`, {
+        token: tokenA,
+        body: {
+          updates: [
+            {
+              id: createdByType.rect.id,
+              x: 200,
+              y: 120,
+              color: '#FED7AA',
+              textColor: '#7C2D12',
+              fontFamily: 'hand',
+              isBold: false,
+              isItalic: true,
+              flipX: true,
+              flipY: true,
+              textAlign: 'center',
+              textVAlign: 'middle',
+              zIndex: 50,
+              rotation: 90,
+            },
+            { id: createdByType.ellipse.id, x: 480, y: 120, fontSize: 16, bgColor: '#dbeafe', zIndex: 10 },
+            { id: 'obj_not_on_board', x: 999 },
+          ],
+        },
+      });
+      assert.equal(batchUpdate.status, 200);
+      assert.equal(batchUpdate.data.updated, 2);
+
+      // Verify batch update persisted new style/mirror fields and GET sorts by zIndex ASC
+      const afterBatch = await request('GET', `/api/boards/${boardId}/objects`, { token: tokenA });
+      assert.equal(afterBatch.status, 200);
+      const batchRect = afterBatch.data.objects.find((o) => o.id === createdByType.rect.id);
+      assert.strictEqual(batchRect.isBold, false);
+      assert.strictEqual(batchRect.isItalic, true);
+      assert.strictEqual(batchRect.flipX, true);
+      assert.strictEqual(batchRect.flipY, true);
+      assert.equal(batchRect.textAlign, 'center');
+      assert.equal(batchRect.textVAlign, 'middle');
+      assert.equal(batchRect.zIndex, 50);
+      const batchEllipse = afterBatch.data.objects.find((o) => o.id === createdByType.ellipse.id);
+      assert.equal(batchEllipse.bgColor, '#DBEAFE');
+      assert.equal(batchEllipse.zIndex, 10);
+      const rectIdx = afterBatch.data.objects.findIndex((o) => o.id === createdByType.rect.id);
+      const ellipseIdx = afterBatch.data.objects.findIndex((o) => o.id === createdByType.ellipse.id);
+      assert.ok(rectIdx > ellipseIdx, 'Higher zIndex rect must come after lower zIndex ellipse in GET response');
+
+      // Single PATCH zIndex works and persists
+      const patchZ = await request('PATCH', `/api/boards/${boardId}/objects/${createdByType.rect.id}`, {
+        token: tokenA,
+        body: { zIndex: 0 },
+      });
+      assert.equal(patchZ.status, 200);
+      assert.equal(patchZ.data.object.zIndex, 0);
+
+      // Batch delete success
+      const batchDel = await request('POST', `/api/boards/${boardId}/objects/batch`, {
+        token: tokenA,
+        body: {
+          deleteIds: [
+            createdByType.rect.id,
+            createdByType.ellipse.id,
+            createdByType.halfcircle.id,
+            createdByType.text.id,
+            createdByType.connector.id,
+            createdByType.frame.id,
+          ],
+        },
+      });
+      assert.equal(batchDel.status, 200);
+      assert.equal(batchDel.data.deleted, 6);
 
       // Delete fail (non-member & missing) + success
       assert.equal(
@@ -313,10 +656,15 @@ test('All endpoints & M1 features: success + fail/error cases', async (t) => {
         (await request('DELETE', `/api/boards/${boardId}/objects/${objId}`, { token: tokenA })).status,
         200,
       );
+      showApiCase(
+        6,
+        'Objects CRUD (all 7 types), font/bold/italic/bgColor/mirror/textAlign/textVAlign/zIndex/rotation, board bgColor, and batch update/delete',
+        `badType=${badType.status}, badFont=${badFont.status}, created=${readOk.data.objects.length}/7, patchOk=${patchOk.status} (align=${patchOk.data.object.textAlign}/${patchOk.data.object.textVAlign}, flipX=${patchOk.data.object.flipX}, rot=${patchOk.data.object.rotation}), clearBg="${clearBg.data.object.bgColor}", boardBg=${bgOk.status} (${bgOk.data.bgColor}), batchUpdated=${batchUpdate.data.updated}, zOrderSorted=ok, batchDeleted=${batchDel.data.deleted}`,
+      );
     });
 
     // 7. Sharing, Members, Invite Links, Shared-by, and Workspace Privacy
-    await t.test('sharing, members, share links, and shared-by privacy (success + fail)', async () => {
+    await t.test('07. Collaborator invites and expiring share links enforce privacy and prevent owner downgrade', async () => {
       // Access list fail (non-member) + success (owner)
       assert.equal(
         (await request('GET', `/api/boards/${boardId}/access`, { token: tokenB })).status,
@@ -436,10 +784,15 @@ test('All endpoints & M1 features: success + fail/error cases', async (t) => {
         (await request('DELETE', `/api/boards/${boardId}/share-links/${createdShareToken}`, { token: tokenA })).status,
         200,
       );
+      showApiCase(
+        7,
+        'Sharing members, private workspace isolation, expiring share links, preview/join/revoke (success + fail)',
+        `accessOk=${accOk.status}, inviteOk=${invOk.status}, sharedBy="${sharedBoard.sharedByName}", leakedWorkspace=${sharedBoard.workspaceName}, linkCreated=${linkOk.status}, previewOk=${previewOk.status} (emailHidden=${previewOk.data.sharedByEmail === undefined}), joinOk=${joinOk.status} (role=${joinOk.data.role}), revokeOk=200`,
+      );
     });
 
     // 8. Board Activity Logs & Private User Audit Logs
-    await t.test('activity logs and private audit isolation (success + fail)', async () => {
+    await t.test('08. Board activity history and private personal audit logs stay strictly isolated per user', async () => {
       assert.equal((await request('GET', `/api/boards/${boardId}/logs`)).status, 401);
       assert.equal((await request('GET', '/api/audit-logs')).status, 401);
 
@@ -454,10 +807,15 @@ test('All endpoints & M1 features: success + fail/error cases', async (t) => {
       const auditB = await request('GET', '/api/audit-logs', { token: tokenB });
       assert.equal(auditB.status, 200);
       assert.equal(auditB.data.logs.some((l) => l.action === 'board.renamed'), false);
+      showApiCase(
+        8,
+        'Board activity logs + private user audit log isolation',
+        `boardLogs=${boardLogs.status} (count=${boardLogs.data.logs.length}), ownerAuditHasRename=true, collaboratorAuditHasRename=false`,
+      );
     });
 
     // 9. Eval Hook & Role Enforcement across all 4 roles
-    await t.test('eval session and 4-role RBAC matrix', async () => {
+    await t.test('09. Owner, editor, commenter, and viewer role restrictions block unauthorized edits', async () => {
       const session = await request('POST', '/api/eval/session');
       assert.equal(session.status, 201);
       const { board_id, owner_token, editor_token, commenter_token, viewer_token } = session.data;
@@ -493,10 +851,37 @@ test('All endpoints & M1 features: success + fail/error cases', async (t) => {
         403,
       );
 
+      // Background color requires editor or owner (viewer/commenter 403, editor 200)
+      assert.equal(
+        (await request('PATCH', `/api/boards/${board_id}/background`, {
+          token: viewer_token,
+          body: { bgColor: '#FEF3C7' },
+        })).status,
+        403,
+      );
+      assert.equal(
+        (await request('PATCH', `/api/boards/${board_id}/background`, {
+          token: commenter_token,
+          body: { bgColor: '#FEF3C7' },
+        })).status,
+        403,
+      );
+      const edBg = await request('PATCH', `/api/boards/${board_id}/background`, {
+        token: editor_token,
+        body: { bgColor: '#fef3c7' },
+      });
+      assert.equal(edBg.status, 200);
+      assert.equal(edBg.data.bgColor, '#FEF3C7');
+
       // Bob (not a member of eval board) gets 403 on eval board logs
       assert.equal(
         (await request('GET', `/api/boards/${board_id}/logs`, { token: tokenB })).status,
         403,
+      );
+      showApiCase(
+        9,
+        'POST /api/eval/session + 4-role RBAC matrix (owner/editor/commenter/viewer + outsider)',
+        `evalSession=${session.status}, viewerWrite=403, commenterWrite=403, editorWrite=${edWrite.status}, editorRename=403, viewerBg=403, commenterBg=403, editorBg=${edBg.status} (${edBg.data.bgColor}), outsiderLogs=403`,
       );
     });
   } finally {
