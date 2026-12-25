@@ -20,19 +20,7 @@ Comprehensive software architecture and distributed systems design for **Mirro**
 
 ### 1.3 HLD Diagram & Data Flow
 
-```mermaid
-flowchart LR
-  Client["Browser Client<br/>HTML + Modular CSS/JS + Canvas 2D"]
-  Express["Express 5 Modular Monolith<br/>server.js -> src/app.js -> 9 Modules"]
-  MySQL[("MySQL 8 / MariaDB<br/>11 Tables - pool limit 5")]
-
-  Client -->|"1. HTTPS JSON + Bearer Token"| Express
-  Express -->|"2. requireAuth + requireBoardRole"| Express
-  Express -->|"3. Service + Parameterized SQL / Tx"| MySQL
-  MySQL -->|"4. Result Rows"| Express
-  Express -->|"5. JSON Payload / Clean HTML"| Client
-```
-
+- **Diagram (standalone page):** [HLD & Data Flow Diagram](./diagrams/hld-data-flow.md)
 - **External Integrations:** None in M1–M2. M3 plans `ws` + `yjs` CRDT rooms; M6 plans async AI facilitator actions.
 
 ---
@@ -50,38 +38,7 @@ flowchart LR
 
 ### 2.2 Sequence Diagram — Batch Mutation & Undo Transaction
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant Canvas as Browser Canvas - interactions.js
-  participant Undo as UndoManager - core/undo.js
-  participant API as Express Router + AuthMW
-  participant Svc as object.service.js
-  participant DB as MySQL Pool Tx
-
-  Canvas->>API: POST /api/boards/:id/objects/batch (updates, deleteIds)
-  API->>API: requireAuth() + requireBoardRole('editor')
-  API->>Svc: batchMutateBoardObjects()
-  Svc->>Svc: validateBatchPayload() (max 500, enum allowlists)
-  alt Validation fails
-    Svc-->>API: 400 Bad Request
-    API-->>Canvas: JSON error (no DB connection acquired)
-  else Valid batch
-    Svc->>DB: getConnection() + beginTransaction()
-    loop Each update item
-      Svc->>DB: SELECT type, w, h + UPDATE board_objects
-    end
-    opt deleteIds non-empty
-      Svc->>DB: DELETE FROM board_objects WHERE id IN (...)
-    end
-    Svc->>DB: UPDATE boards SET updated_at = CURRENT_TIMESTAMP
-    Svc->>DB: COMMIT
-    Svc->>DB: logActivity() (best-effort)
-    Svc-->>API: 200 ok true, updated, deleted
-    API-->>Canvas: Apply response and push inverse to Undo
-    Canvas->>Undo: push undo and redo handlers
-  end
-```
+- **Diagram (standalone page):** [Batch Mutation & Undo Sequence Diagram](./diagrams/batch-undo-sequence.md)
 
 ### 2.3 Error-Handling Design
 - Validation failures and business rule violations return explicit `{ status, body: { error } }` tuples (`400`, `401`, `403`, `404`, `409`).

@@ -1,98 +1,106 @@
-# Mirro — Realtime Collaborative Whiteboard with AI Facilitator
+# Mirro — Collaborative Whiteboard
 
-Mirro is an infinite collaborative whiteboard built for retrospectives, brainstorms, and system design sessions. It combines a viewport-culled HTML5 Canvas 2D engine, a server-authoritative **Yjs CRDT** WebSocket sync server, snapshot + WAL persistence, server-enforced RBAC, offline IndexedDB merging, and an asynchronous **Gemini AI Facilitator**.
+A lightweight, production-minded collaborative whiteboard built with **HTML5 + CSS3 + Vanilla JS (HiDPI Canvas 2D)**, **Node.js 22 (Express 5 ESM)**, and **MySQL 8+ / MariaDB**, engineered for low-RAM environments (**2 GB locally**, **160–256 MB cloud hosting**).
 
-## Quick Setup
+---
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-2. Copy environment variables (never commit `.env`):
-   ```bash
-   cp .env.example .env
-   ```
-   Fill in `GEMINI_API_KEY` (and set `ENABLE_EVAL_HOOKS=true` when running automated tests).
-3. Start development server (serves client + REST API + WebSocket `/ws` on port `3000`):
-   ```bash
-   npm run dev
-   ```
-4. Build and run production server:
-   ```bash
-   npm run build
-   npm start
-   ```
+## Key Features (Milestones M1 & M2 Complete)
 
-## Environment Variables (`.env.example`)
+- **Auth & Sessions:** Salted `scrypt` passwords, SHA-256 hashed 256-bit Bearer tokens, safe `?next=` redirects, and anti-flash page guards.
+- **Workspaces & Boards Hub:** Auto-provisioned `Personal` workspace, workspace CRUD with safe board fallback on delete, private workspace name masking, dynamic MySQL templates (`is_active`), one-click blank board creation (`Untitled - <date time>`), search, and **Shared with me** filter.
+- **Per-Board RBAC & Sharing:** `owner > editor > commenter > viewer` server-side enforcement, collaborator invites by email, expiring `/share/:token` links, `Shared by` attribution, and a generic Access Denied board view.
+- **Canvas 2D Engine (M2):** Viewport-culled HiDPI Canvas supporting **7 object types** (`sticky`, `rect`, `ellipse`, `halfcircle`, `text`, signed `connector`, `frame`), pan/zoom, marquee multi-select, move/resize/rotate/endpoint drag, colors & board canvas backgrounds, 5 fonts with bold/italic/alignment, atomic frame+children mirroring, persistent `z_index` layers with hidden-object picker, transactional batch updates, and 50-step Undo/Redo.
+- **Auditability:** Shared per-board activity feed (`activity_logs`), private per-user audit history (`user_audit_logs`), and an env-gated eval hook (`POST /api/eval/session`).
+- **Roadmap:** M3 (Realtime `ws` + `yjs` CRDT sync & presence), M4 (Snapshots & history), M5 (Comments & `@mentions`), M6 (Async AI Facilitator & exports).
 
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `GEMINI_API_KEY` | Yes (for AI) | — | Server-side Gemini API key (never exposed to browser) |
-| `APP_URL` | No | `http://localhost:3000` | Public deployment URL |
-| `ENABLE_EVAL_HOOKS` | No | `false` | Set `"true"` to enable `POST /api/eval/session` |
-| `REDIS_URL` | No | `""` | Optional Redis connection URL for multi-instance pub/sub scaling |
-| `DATA_DIR` | No | `./data` | Directory for persistent metadata, `snapshot.yjs`, and `updates.wal` |
+---
 
-## Test Logins & Incognito Access
+## Technology Stack
 
-- **Browser / Incognito:** Open the live app URL and click **Create Account** (any email + 6+ char password). New accounts immediately receive starter **Sprint Retrospective** and **Distributed System Architecture** boards so the canvas is ready to test right away. No pre-seeded hardcoded passwords are stored in the repository.
-- **Automated Evaluation Hook (`ENABLE_EVAL_HOOKS=true`):**
-  Call `POST /api/eval/session` to dynamically create a fresh board with 4 scoped test users and receive:
-  ```json
-  {
-    "board_id": "brd_...",
-    "owner_token": "...",
-    "editor_token": "...",
-    "commenter_token": "...",
-    "viewer_token": "..."
-  }
-  ```
+- **Frontend:** Plain HTML5, modular CSS3, Vanilla JavaScript (HiDPI Canvas 2D, `sessionStorage` auth)
+- **Backend:** Node.js 22 (`"type": "module"`), Express 5.1 (`dotenv`, `express`, `mysql2`)
+- **Database:** MySQL 8+ / MariaDB 10.6+ (11 normalized tables defined in `sql/schema.sql`)
+- **Testing:** Built-in `node --test`, `node:vm`, `module.registerHooks`, and `--experimental-test-coverage`
 
-## Required Endpoints (Exact Contract)
+---
 
-All board object routes require `Authorization: Bearer <token>` and flow through the live Yjs CRDT room so open browsers receive updates immediately:
+## Architecture Overview
 
-| Method & Path | Minimum Role | Request / Response |
-| --- | --- | --- |
-| `POST /api/eval/session` | Env flag (`ENABLE_EVAL_HOOKS=true`) | Returns `{ board_id, owner_token, editor_token, commenter_token, viewer_token }` |
-| `GET /api/boards/{board_id}/objects` | `viewer` | Returns `{ objects: [{ id, type, x, y, w, h, text, ... }], loadMs }` |
-| `POST /api/boards/{board_id}/objects` | `editor` | Body: `{ type: "sticky\|rect\|ellipse\|text\|connector\|frame", x, y, w, h, text }`. Returns `{ id, object }` |
-| `PATCH /api/boards/{board_id}/objects/{id}` | `editor` | Body: partial fields to update. Returns `{ id, object }` |
-| `DELETE /api/boards/{board_id}/objects/{id}` | `editor` | Deletes object inside the CRDT. Returns `{ ok: true, id }` |
+Mirro runs as a **feature-based modular monolith** from root `server.js`:
+- `src/app.js` wires JSON parsing, static `public/` assets, 6 clean HTML routes, 9 feature routers (`src/modules/*`), and centralized error handling.
+- Each feature domain separates **routes → controllers → validation → services → models**, backed by pure zero-DB utilities (`src/utils/`) and shared RBAC middleware (`src/middleware/auth.middleware.js`).
+- The whiteboard UI under `public/js/` is split into shared `core/`, `components/`, `pages/`, and 9 focused `board/` modules.
 
-Additional routes: `/api/auth/*`, `/api/workspaces`, `/api/boards/*`, `/api/share/:token`, `/api/boards/:boardId/versions/*`, `/api/boards/:boardId/compact`, `/api/boards/:boardId/comments/*`, `/api/notifications/*`, `/api/boards/:boardId/ai/*`, `/api/boards/:boardId/benchmark`, and `/api/health`.
+---
 
-## Feature Status
+## Folder Structure
 
-| Req | Feature | Status | Notes |
-| --- | --- | --- | --- |
-| M1 | Workspaces, auth, 4 roles (`owner`, `editor`, `commenter`, `viewer`), share links | Done | Enforced server-side on REST and WebSocket Yjs writes |
-| M2 | Infinite pan/zoom canvas; sticky, rect, ellipse, text, connector, frame; move, resize, per-user undo/redo | Done | HTML5 Canvas 2D + `Y.UndoManager` |
-| M3 | Realtime CRDT sync, live cursors/names, 10+ concurrent editors, offline reconnect merge | Done | Yjs over `/ws` + browser IndexedDB offline cache |
-| M4 | Snapshot compaction, version history with live restore, 2,000-object load < 2s | Done | `snapshot.yjs` + `updates.wal` + `+2,000 Benchmark` button |
-| M5 | Threaded comments, `@mentions`, live notifications | Done | Inline `@` autocomplete + WS notification push |
-| M6 | AI Facilitator: (a) cluster stickies, (b) text-to-diagram, (c) summary + action items | Done | Async `202` jobs with progress, CRDT-synced, collaborative undo |
-| G1 | Export PNG, SVG, PDF + templates (Retro, User Journey, Architecture) | Done | Client-side exporters via Canvas 2D & `jspdf` |
-| G2 | Smooth panning at 2,000 objects | Done | Viewport culling + zoom level-of-detail text skipping |
-| Bonus | Voice to sticky notes | Done | Web Speech API + Gemini note structuring |
-| Bonus | AI "critique my system design" leaving comments | Done | Posts threaded review comments attached to canvas nodes |
-| Bonus | Multi-instance scaling via Redis pub/sub | Done | Enabled automatically when `REDIS_URL` is configured |
+```text
+acio-hackathon-mirro/
+├── server.js                      # Application entrypoint (Express + MySQL connection check)
+├── package.json
+├── .env.example
+├── README.md
+├── sql/
+│   └── schema.sql                 # 11 MySQL tables + 3 starter templates
+├── src/
+│   ├── app.js                     # Express assembly (HTML routes, API routers, error middleware)
+│   ├── config/env.js              # Centralized process.env settings & pool defaults
+│   ├── constants/                 # Allowed types, fonts, alignments, RBAC ranks, default styles
+│   ├── database/                  # mysql2 connection pool (connectionLimit: 5)
+│   ├── middleware/                # asyncHandler, requireAuth, requireBoardRole, errorMiddleware
+│   ├── utils/                     # Pure crypto, validation, geometry/mirror/layer math, formatting, logger
+│   └── modules/                   # health, authentication, workspaces, templates, boards, objects, sharing, logs, eval
+├── public/
+│   ├── *.html                     # login, signup, dashboard, board, share
+│   ├── css/                       # base/, pages/, board/
+│   └── js/                        # core/, components/, pages/, board/ (9 Canvas modules)
+├── tests/
+│   ├── setup/test-setup.js        # Mock req/res, pool loader hook, node:vm browser loader
+│   ├── unit/                      # auth, validation, business-logic, client-modules
+│   ├── integration/               # schema, pool, eval gate & SQLi audits
+│   ├── reports/                   # Auto-generated plain-English HTML & Markdown test reports
+│   ├── run-all.mjs                # Unified 4-set runner + coverage + report generator
+│   ├── json-reporter.mjs          # Structured NDJSON test event reporter
+│   ├── unit.test.js               # Quick 21-test helper smoke suite
+│   ├── api-rbac.test.js           # Live HTTP + MySQL + 4-role RBAC suite
+│   └── QA_TEST_PLAN.md            # Test case matrix & QA report
+└── docs/                          # Technical documentation & 1-diagram-per-page Mermaid pages (diagrams/)
+```
 
-## Security Hygiene
+---
 
-- No API keys, passwords, or session tokens are hardcoded or committed (`.gitignore` excludes `.env*` and `data/`).
-- Passwords use per-user salted `scrypt` hashing (`server/auth.ts`); Bearer tokens are SHA-256 hashed at rest.
-- File paths for board snapshots and versions are validated with strict ID allowlists and `path.resolve` boundary checks (`server/storage.ts`).
-- `GEMINI_API_KEY` is used strictly server-side (`server/aiWorker.ts`).
+## Quick Start & Testing
 
-## AI Usage Log
+```bash
+npm install
+cp .env.example .env              # Configure DB_HOST, DB_USER, DB_PASSWORD, DB_NAME
+mysql -u root -p mirro < sql/schema.sql
+npm start                         # Starts http://localhost:3000 (256 MB heap cap)
+```
 
-| Feature / Endpoint | Model & API | How Output Is Used | Undoable? |
-| --- | --- | --- | --- |
-| Cluster Sticky Notes (`POST /api/boards/:id/ai/cluster`) | `gemini-helium` (`ai.interactions.create`, structured JSON) | Groups sticky IDs into 2–6 theme frames and arranges stickies in one atomic CRDT transaction | Yes (`undoSnapshot` reverts created frames & prior positions/colors) |
-| Text to Diagram (`POST /api/boards/:id/ai/diagram`) | `gemini-helium` (`ai.interactions.create`, structured JSON) | Generates layered editable shapes + connectors in one atomic CRDT transaction | Yes (`undoSnapshot` deletes created nodes/connectors/frame) |
-| Board Summary (`POST /api/boards/:id/ai/summary`) | `gemini-helium` (`ai.interactions.create`, structured JSON) | Produces headline, overview, themes, decisions, and prioritized action items; optionally adds canvas card | Yes (canvas card removed on undo) |
-| Design Critique (`POST /api/boards/:id/ai/critique`) | `gemini-helium` (`ai.interactions.create`, structured JSON) | Attaches targeted architecture critique comment threads to existing canvas object IDs | Yes (`createdCommentIds` removed on undo) |
-| Voice to Stickies (`POST /api/boards/:id/ai/voice`) | `gemini-helium` (`ai.interactions.create`, structured JSON) | Splits voice transcript into concise categorized sticky notes in one CRDT transaction | Yes (`undoSnapshot` deletes created stickies) |
+Run all automated tests (all 4 test sets + code coverage) in **one command**:
 
-All AI calls use `store: false` and propagate real upstream errors without mock fallbacks.
+```bash
+npm test
+```
+
+This runs all offline checks, prints a plain-English terminal summary, and saves readable reports to **`tests/reports/test-report.html`** and **`tests/reports/test-report.md`**.
+
+*(Optional: to include live MySQL/API checks inside `npm test`, set `ENABLE_EVAL_HOOKS=true` in `.env`, run `npm start` in Terminal 1, and run `npm test` in Terminal 2; otherwise live checks are safely marked `Skipped`.)*
+
+---
+
+## Technical Documentation
+
+| Document | Description |
+| --- | --- |
+| [Project Setup Guide](./docs/01-project-setup/setup-guide.md) | Prerequisites, `.env` variables, MySQL import, running & troubleshooting |
+| [Software Architecture](./docs/02-architecture/architecture.md) | Layered architecture overview & 6 standalone diagram pages (`diagrams/`) |
+| [System Design](./docs/03-system-design/system-design.md) | HLD, LLD, scalability, rate limiting, CAP theorem, caching, security & diagram pages |
+| [Database Design](./docs/04-database-design/database-design.md) | 11-table Data Dictionary, constraints, indexes & standalone ERD page (`diagrams/erd.md`) |
+| [API Reference](./docs/05-api-documentation/api-reference.md) | Every HTML & REST route with auth roles, validation, payloads & status codes |
+| [UML & Workflows](./docs/06-workflows/workflows.md) | Directory of 11 standalone UML & workflow diagram pages (1 diagram per page) |
+| [Testing Strategy](./docs/07-testing/testing-strategy.md) | Test pyramid, mocking design, naming standards & QA metrics |
+| [Unit Testing Guide](./docs/07-testing/unit-testing-guide.md) | How to run `npm test`, read HTML/Markdown reports & write unit tests |
+| [QA Test Plan](./tests/QA_TEST_PLAN.md) | 85-check QA matrix (76 offline + 9 live API groups), defect log & sign-off |
