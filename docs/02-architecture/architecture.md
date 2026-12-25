@@ -38,7 +38,7 @@ flowchart LR
   subgraph Backend["Node.js 22 + Express 5 (server.js + src/)"]
     Entry["server.js + src/app.js"]
     MW["Middleware: requireAuth, requireBoardRole, asyncHandler, errorMiddleware"]
-    Modules["9 Feature Modules (src/modules/*)"]
+    Modules["9 Feature Modules (src/modules)"]
     Shared["Shared: config/, constants/, utils/, database/"]
     Entry --> MW
     Entry --> Modules
@@ -150,7 +150,7 @@ flowchart TD
   Server --> Pool["src/database/pool.js"]
 
   App --> ErrMW["middleware/error.middleware.js"]
-  App --> ModRoutes["src/modules/*/ *.routes.js"]
+  App --> ModRoutes["Feature *.routes.js modules"]
 
   ModRoutes --> AsyncMW["middleware/async-handler.js"]
   ModRoutes --> AuthMW["middleware/auth.middleware.js"]

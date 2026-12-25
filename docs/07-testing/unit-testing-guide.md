@@ -48,31 +48,17 @@ tests/
 
 ---
 
-## 3. Running Unit Tests
+## 3. Running All Tests in One Command
 
-Actual scripts configured in `package.json`:
+Run all **4 test sets + code coverage + plain-English reports** with a single command:
 
 ```bash
-# 1. Run ALL 4 test sets + coverage in ONE command and save plain-English HTML & Markdown reports
 npm test
-# (Alias: npm run test:all)
-
-# 2. Run quick helper unit smoke suite only (21 tests)
-npm run test:smoke
-
-# 3. Run the 55-case QA unit + mocked middleware + client + DB contract suite only
-npm run test:qa
-
-# 4. Run the 55-case QA suite with Node terminal coverage table
-npm run test:coverage
-
-# 5. Run live HTTP API & 4-role RBAC suite only (requires running server + MySQL + ENABLE_EVAL_HOOKS=true)
-npm run test:api
 ```
 
 > **Generated Reports:** Every `npm test` run automatically saves a clean, non-technical summary to **`tests/reports/test-report.html`** (open in any web browser) and **`tests/reports/test-report.md`**. Set 4 runs live automatically if Express + MySQL + `ENABLE_EVAL_HOOKS=true` are active, or is cleanly marked `Skipped` offline without failing the run.
 
-### Running a Specific Feature Test File
+### Running a Specific Test File (Optional)
 
 ```bash
 node --test tests/unit/auth.test.js
@@ -126,13 +112,7 @@ Saved Markdown report      : tests/reports/test-report.md
 
 ## 5. Code Coverage Report
 
-Run:
-
-```bash
-npm run test:coverage
-```
-
-This runs Node's native `--experimental-test-coverage` profiler over the configured `--test-coverage-include` targets in `package.json` (`board.constants.js`, `auth.middleware.js`, `crypto.js`, `validation.js`, `board-geometry.js`, `format.js`) and prints **Line (`line %`)**, **Branch (`branch %`)**, and **Function (`funcs %`)** tables directly in the terminal (no `coverage/` HTML directory is emitted unless a `--test-reporter=lcov` flag is explicitly added).
+Running `npm test` automatically captures Node's native `--experimental-test-coverage` metrics across core backend modules (`board.constants.js`, `auth.middleware.js`, `crypto.js`, `validation.js`, `board-geometry.js`, `format.js`), prints **Lines**, **Branches**, and **Functions** percentages in the terminal, and includes the per-file breakdown inside **`tests/reports/test-report.html`** and **`tests/reports/test-report.md`**.
 
 ### Verified Coverage Results (Actual Execution)
 
@@ -154,7 +134,7 @@ This runs Node's native `--experimental-test-coverage` profiler over the configu
 1. **`setMockPoolHandlers({ execute, query, getConnection })`:** Uses Node's `registerHooks` loader to intercept `src/database/pool.js` so `requireAuth()` and `requireBoardRole()` run without touching MySQL.
 2. **`loadBrowserScript(relativePath, globals)`:** Reads client files such as `public/js/core/api.js` or `public/js/core/undo.js` into a fresh `node:vm` sandbox with fake `sessionStorage`, `fetch`, and keyboard DOM nodes.
 
-> Production or local MySQL data is never modified during `npm test`, `npm run test:qa`, or `npm run test:coverage`.
+> Production or local MySQL data is never modified when running `npm test` offline.
 
 ---
 
@@ -177,7 +157,7 @@ Example: testing a helper such as `normalizeRotation(value)` from `src/utils/val
      });
    });
    ```
-3. Execute `node --test tests/unit/validation.test.js` and verify `pass` increases with `fail 0`.
+3. Execute `npm test` and verify the plain-English report shows your new check passing with `0` failures.
 
 ---
 
@@ -189,7 +169,7 @@ Example: testing a helper such as `normalizeRotation(value)` from `src/utils/val
 | `Cannot find package 'dotenv'` | Missing dependencies | Run `npm install` in `acio-hackathon-mirro` |
 | `ERR_MODULE_NOT_FOUND` in test import | Incorrect relative path after refactor | Verify imports target `../../src/...` and always include `.js` extension |
 | Cross-realm `deepEqual` mismatch on `node:vm` objects | Objects created inside `vm` use a separate `Object` prototype | Normalize via `JSON.parse(JSON.stringify(val))` before `assert.deepEqual` |
-| `npm run test:api` fails with `ECONNREFUSED` or `403` | Server not running or `ENABLE_EVAL_HOOKS` is `false` | Start `npm start` with `ENABLE_EVAL_HOOKS=true` in `.env` and MySQL running |
+| Set 4 shows `Skipped` in `npm test` | Live server, MySQL, or `ENABLE_EVAL_HOOKS=true` is not active | Expected offline; to include Set 4 live, run `npm start` with MySQL & `ENABLE_EVAL_HOOKS=true` in `.env` |
 
 ---
 
@@ -207,5 +187,5 @@ Example: testing a helper such as `normalizeRotation(value)` from `src/utils/val
 > **Note:** No CI/CD workflow (`.github/workflows/`) is configured in the repository at this time.
 
 Recommended next steps:
-1. Run `npm run test:qa` locally before every commit.
-2. Add a GitHub Actions workflow on pull requests that executes `npm test`, `npm run test:coverage`, and spins up a MySQL 8 service container to run `npm run test:api` with `ENABLE_EVAL_HOOKS=true`.
+1. Run `npm test` locally before every commit and review `tests/reports/test-report.html`.
+2. Add a GitHub Actions workflow on pull requests that executes `npm test` (with a MySQL 8 service container and `ENABLE_EVAL_HOOKS=true` so all 4 sets run in CI).

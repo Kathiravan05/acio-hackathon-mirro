@@ -135,32 +135,22 @@ Expected response:
 
 Mirro uses **Node 22's built-in test runner (`node:test`)** with zero external test dependencies.
 
-Run **all 4 test sets + code coverage + plain-English reports** with one command:
+Run **all 4 test sets + code coverage + plain-English reports** with **one command**:
 
 ```bash
 npm test
 ```
 
 This prints a plain-English summary in the terminal and automatically saves readable reports to:
-- `tests/reports/test-report.html` (open in any browser)
+- `tests/reports/test-report.html` (open in any web browser)
 - `tests/reports/test-report.md`
 
-Set 4 (Live Server & MySQL checks) is detected automatically: if the server + MySQL + `ENABLE_EVAL_HOOKS=true` are not active, Sets 1–3 (`76` checks) still run and pass while Set 4 (`9` live feature groups) is cleanly marked `Skipped`.
+Set 4 (Live Server & MySQL checks) is detected automatically: when running offline, Sets 1–3 (`76` checks) run and pass while Set 4 (`9` live feature groups) is cleanly marked `Skipped`.
 
-Individual scripts are also available:
-
-| Command | Scope | Requires MySQL? |
-| --- | --- | --- |
-| `npm test` / `npm run test:all` | All 4 test sets + coverage + HTML/Markdown report generation | Auto-detects live server (runs Sets 1–3 offline) |
-| `npm run test:smoke` | 21 core helper unit tests (`tests/unit.test.js`) | No |
-| `npm run test:qa` | Full 55-test unit + `node:vm` client + mocked middleware + DB contract suite | No |
-| `npm run test:coverage` | Same 55 QA tests with `--experimental-test-coverage` line/branch/function report | No |
-| `npm run test:api` | Live end-to-end HTTP + 4-role RBAC test suite (`tests/api-rbac.test.js`) | **Yes** (`ENABLE_EVAL_HOOKS=true`) |
-
-To include the live MySQL/API suite (Set 4) inside `npm test` (or `npm run test:api`):
+To include Set 4 (live MySQL & API role checks) inside `npm test`:
 1. Temporarily set `ENABLE_EVAL_HOOKS=true` in `.env`.
 2. Terminal 1: `npm start`
-3. Terminal 2: `npm test` (or `npm run test:api`)
+3. Terminal 2: `npm test`
 4. Stop the server (`Ctrl + C`) and set `ENABLE_EVAL_HOOKS=false` back in `.env`.
 
 See [Unit Testing Guide](../07-testing/unit-testing-guide.md) and [Testing Strategy](../07-testing/testing-strategy.md) for details.

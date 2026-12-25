@@ -153,41 +153,41 @@ classDiagram
     +errorMiddleware()
   }
   class AuthMiddleware {
-    +requireAuth(req, res, next)
-    +requireBoardRole(minRole)
+    +requireAuth()
+    +requireBoardRole()
   }
   class AuthService {
-    +signupUser(body)
-    +loginUser(body)
-    +logoutUser(req)
-    +getCurrentSessionProfile(user)
+    +signupUser()
+    +loginUser()
+    +logoutUser()
+    +getCurrentSessionProfile()
   }
   class BoardService {
-    +createBoard(userId, payload)
-    +updateBoard(userId, boardId, payload)
-    +updateBoardBackground(userId, boardId, bgColor)
-    +deleteBoard(userId, boardId)
+    +createBoard()
+    +updateBoard()
+    +updateBoardBackground()
+    +deleteBoard()
   }
   class ObjectService {
-    +getBoardObjects(boardId)
-    +createBoardObject(boardId, userId, body)
-    +updateBoardObject(boardId, objectId, userId, body)
-    +batchMutateBoardObjects(boardId, userId, body)
-    +deleteBoardObject(boardId, objectId, userId)
+    +getBoardObjects()
+    +createBoardObject()
+    +updateBoardObject()
+    +batchMutateBoardObjects()
+    +deleteBoardObject()
   }
   class ShareService {
-    +getBoardAccess(boardId, boardRole)
-    +inviteOrUpdateMember(boardId, actorId, body)
-    +removeBoardMember(boardId, targetUserId, actorId)
-    +createShareLink(boardId, actorId, body)
-    +joinBoardViaShareLink(token, userId)
+    +getBoardAccess()
+    +inviteOrUpdateMember()
+    +removeBoardMember()
+    +createShareLink()
+    +joinBoardViaShareLink()
   }
   class BoardGeometryUtils {
-    +getObjectBounds(obj)
-    +getLayerTier(type)
-    +computeLayerOrder(objects, selectedIds, action)
-    +computeMirrorUpdates(objects, selectedIds, axis)
-    +findHiddenObjectIds(objects)
+    +getObjectBounds()
+    +getLayerTier()
+    +computeLayerOrder()
+    +computeMirrorUpdates()
+    +findHiddenObjectIds()
   }
 
   AppExpress --> AuthMiddleware
@@ -231,7 +231,7 @@ stateDiagram-v2
   Authenticated --> ReadOnlyBoard: Role is viewer or commenter
   Authenticated --> EditableBoard: Role is editor or owner
   ReadOnlyBoard --> CanvasPanZoom: Editing tools and batch saves disabled
-  EditableBoard --> CanvasEditing: 7 tools, styling, mirror, layers, Undo/Redo
+  EditableBoard --> CanvasEditing: Seven tools styling mirror layers Undo and Redo
   AccessDenied --> [*]: Click Back to Dashboard
 ```
 
@@ -240,14 +240,14 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
   [*] --> Idle
-  Idle --> Panning: Hand tool H or Space plus drag
+  Idle --> Panning: Hand tool H or Space drag
   Idle --> CreatingObject: Shape tool S R O D T L F drag
   Idle --> MarqueeSelecting: Select tool drag on empty canvas
   Idle --> MovingSelection: Drag selected objects
-  Idle --> ResizingObject: Drag bottom-right corner handle
-  Idle --> ReaimingConnector: Drag connector start or end handle
-  Idle --> RotatingObject: Drag top rotation handle with Shift 15deg snap
-  Idle --> InlineTextEdit: Double-click object or new frame prompt
+  Idle --> ResizingObject: Drag corner resize handle
+  Idle --> ReaimingConnector: Drag connector endpoint handle
+  Idle --> RotatingObject: Drag rotation handle with Shift snap
+  Idle --> InlineTextEdit: Double click object or frame prompt
 
   CreatingObject --> Idle: POST object and push Undo
   MovingSelection --> Idle: POST batch and push Undo
@@ -267,11 +267,11 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TD
-  Dash(["/dashboard loaded"]) --> LoadMe["GET /api/auth/me + GET /api/templates"]
-  LoadMe --> Filter["Filter by All Boards, Workspace Tab, Shared with me, or Search"]
+  Dash(["Dashboard loaded"]) --> LoadMe["GET /api/auth/me and GET /api/templates"]
+  LoadMe --> Filter["Filter by All Boards Workspace Shared or Search"]
   Filter --> CreateChoice{"User chooses"}
-  CreateChoice -->|"+ New Blank Board"| Blank["POST /api/boards workspaceId -> Untitled with timestamp"]
-  CreateChoice -->|"Click Template Card"| Clone["POST /api/boards templateId -> Tx clones objects_json"]
+  CreateChoice -->|"New Blank Board"| Blank["POST /api/boards workspaceId creates Untitled board"]
+  CreateChoice -->|"Click Template Card"| Clone["POST /api/boards templateId clones objects_json"]
   Blank --> OpenBoard["Navigate to /board/boardId"]
   Clone --> OpenBoard
 ```
@@ -280,18 +280,18 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  HTTP(["Incoming /api/* Request"]) --> JSONParse["express.json 1mb parser"]
+  HTTP(["Incoming API Request"]) --> JSONParse["Express JSON 1mb parser"]
   JSONParse --> RouteMatch["Matched Feature Router"]
   RouteMatch --> AuthCheck{"requireAuth needed?"}
   AuthCheck -->|Yes| BearerOK{"Valid non-expired SHA-256 session?"}
   BearerOK -->|No| E401["401 JSON error"]
   BearerOK -->|Yes| RoleCheck{"requireBoardRole needed?"}
   AuthCheck -->|No| AsyncWrap["asyncHandler controller"]
-  RoleCheck -->|Yes| MemberOK{"board_members role at least minRole?"}
+  RoleCheck -->|Yes| MemberOK{"board_members role meets minRole?"}
   RoleCheck -->|No| AsyncWrap
   MemberOK -->|No| E403["403 JSON error"]
   MemberOK -->|Yes| AsyncWrap
   AsyncWrap --> SvcExec["Service validates and queries MySQL"]
-  SvcExec -->|Handled domain status| ClientResp["200, 201, 400, 403, 404, or 409 JSON"]
-  SvcExec -->|Unhandled Error thrown| ErrMW["errorMiddleware -> console.error + 500 Internal server error"]
+  SvcExec -->|"Handled domain status"| ClientResp["200 201 400 403 404 or 409 JSON"]
+  SvcExec -->|"Unhandled Error thrown"| ErrMW["errorMiddleware logs error and returns 500 JSON"]
 ```

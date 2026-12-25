@@ -68,14 +68,13 @@ Every automated QA test follows `<TC>_<AREA>_<NNN>`:
 
 ## 5. Coverage & Execution Summary
 
-Latest verified execution on the refactored codebase:
-- `npm test` (`npm run test:all`): **76 / 76 offline checks PASS** (`21` Set 1 + `47` Set 2 + `8` Set 3), with Set 4 (`9` live MySQL/RBAC feature groups) auto-executed when the local server + `ENABLE_EVAL_HOOKS=true` are active or cleanly marked `Skipped` offline; generates `tests/reports/test-report.html` and `tests/reports/test-report.md`.
-- `npm run test:smoke`: **21 / 21 PASS**
-- `npm run test:qa`: **55 / 55 PASS**
-- `npm run test:coverage` (covered `src/` modules):
+Latest verified execution via **`npm test`**:
+- **Offline Checks:** **76 / 76 PASS** (`21` Set 1 + `47` Set 2 + `8` Set 3)
+- **Live API & RBAC Suite (Set 4):** **9 feature groups** (runs automatically when Express + MySQL + `ENABLE_EVAL_HOOKS=true` are active; cleanly marked `Skipped` offline)
+- **Saved Reports:** **`tests/reports/test-report.html`** and **`tests/reports/test-report.md`**
+- **Core Module Code Coverage:**
   - **Line coverage:** **100.00%**
   - **Branch coverage:** **93.77%**
   - **Function coverage:** **100.00%**
-- `npm run test:api`: Syntax-verified (`node --check`), requires a running MySQL 8/MariaDB server with `ENABLE_EVAL_HOOKS=true` to execute live.
 
 See [Unit Testing Execution Guide](./unit-testing-guide.md) for step-by-step commands, troubleshooting, and examples for adding new tests.

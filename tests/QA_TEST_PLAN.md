@@ -123,6 +123,6 @@ Mirro is a **zero-build, low-memory ESM app** (target: 256 MB RAM) with only 3 r
 6. **Low — `DELETE /api/boards/:boardId/objects/:id` log label (`src/modules/objects/object.service.js`):** Formats `halfcircle` without a space, whereas `POST`/`PATCH` format it as `half circle`.
 
 ### Recommendations
-1. Run `npm run test:qa`, `npm run test:coverage`, and `npm run test:api` (with temporary `ENABLE_EVAL_HOOKS=true`) before tagging `m2` or adding M3 WebSocket/CRDT sync.
+1. Run `npm test` locally (and optionally with temporary `ENABLE_EVAL_HOOKS=true` + running MySQL server to include Set 4) before tagging `m2` or adding M3 WebSocket/CRDT sync.
 2. Add lightweight service-level unit tests with mocked models for `src/modules/*/*.service.js` in M3 to extend coverage beyond core helpers and middleware.
 3. Keep `ENABLE_EVAL_HOOKS=false` in production and add a basic rate limiter on `/api/auth/login` and `/api/auth/register`.
