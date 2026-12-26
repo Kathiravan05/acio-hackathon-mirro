@@ -112,6 +112,16 @@
   background: #d97706;
 }
 
+.sync-badge.sync-offline {
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.sync-badge.sync-offline::before {
+  background: #dc2626;
+}
+
 .presence-stack {
   display: inline-flex;
   align-items: center;

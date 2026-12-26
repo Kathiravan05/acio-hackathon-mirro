@@ -401,6 +401,8 @@ async function main() {
       'tests/unit/realtime-crdt.test.js',
       'tests/unit/realtime-client.test.js',
       'tests/unit/realtime-presence.test.js',
+      'tests/unit/services.test.js',
+      'tests/unit/canvas-modules.test.js',
       'tests/integration/database.test.js',
     ],
     { withCoverage: true },

@@ -7,14 +7,148 @@
 import * as Y from 'yjs';
 import { hasBoardRole } from '../../utils/crypto.js';
 import { normalizeColor } from '../../utils/validation.js';
+import { shortSnippet } from '../../utils/format.js';
+import { logActivity } from '../../utils/logger.js';
 import {
   flushDirtyRoomToDb,
   sanitizeCrdtObject,
   seedRoomDocFromDb,
   writeObjectToYMap,
+  yEntryToPlainObject,
 } from './realtime.sync.js';
 
 const MAX_UPDATE_BYTES = 200 * 1024;
+
+function formatObjectLabel(type) {
+  if (type === 'sticky') return 'sticky note';
+  if (type === 'halfcircle') return 'half circle';
+  return type || 'object';
+}
+
+async function processPendingRoomLogs(boardId, ydoc, logs) {
+  if (!logs || logs.length === 0) return;
+
+  const byUser = new Map();
+  for (const entry of logs) {
+    const uId = entry.userId || null;
+    let group = byUser.get(uId);
+    if (!group) {
+      group = {
+        adds: new Set(),
+        deletes: new Map(),
+        updates: new Map(),
+        renames: [],
+        bgColors: [],
+      };
+      byUser.set(uId, group);
+    }
+
+    if (entry.action === 'add') {
+      group.adds.add(entry.objId);
+    } else if (entry.action === 'delete') {
+      group.deletes.set(entry.objId, entry.deletedInfo || null);
+    } else if (entry.action === 'update') {
+      let fieldSet = group.updates.get(entry.objId);
+      if (!fieldSet) {
+        fieldSet = new Set();
+        group.updates.set(entry.objId, fieldSet);
+      }
+      if (entry.fields) {
+        for (const f of entry.fields) fieldSet.add(f);
+      }
+    } else if (entry.action === 'rename') {
+      group.renames.push(entry.name);
+    } else if (entry.action === 'bgColor') {
+      group.bgColors.push(entry.color);
+    }
+  }
+
+  const objectsMap = ydoc.getMap('objects');
+
+  for (const [userId, group] of byUser.entries()) {
+    // Reconcile adds and deletes within the same debounce window
+    for (const objId of group.adds) {
+      if (group.deletes.has(objId)) {
+        group.adds.delete(objId);
+        group.deletes.delete(objId);
+        group.updates.delete(objId);
+      }
+    }
+
+    // Newly added objects shouldn't also be logged as updated
+    for (const objId of group.adds) {
+      group.updates.delete(objId);
+    }
+
+    // 1. Log object additions
+    if (group.adds.size === 1) {
+      const objId = [...group.adds][0];
+      const obj = yEntryToPlainObject(boardId, objId, objectsMap.get(objId));
+      if (obj) {
+        const snippet = shortSnippet(obj.text);
+        const label = formatObjectLabel(obj.type);
+        const details = snippet ? `Added ${label} "${snippet}"` : `Added ${label}`;
+        await logActivity(boardId, userId, 'object.added', details);
+      } else {
+        await logActivity(boardId, userId, 'object.added', 'Added object');
+      }
+    } else if (group.adds.size > 1) {
+      await logActivity(boardId, userId, 'object.added', `Batch added ${group.adds.size} objects`);
+    }
+
+    // 2. Log object updates
+    if (group.updates.size === 1) {
+      const [objId, fieldSet] = [...group.updates.entries()][0];
+      const obj = yEntryToPlainObject(boardId, objId, objectsMap.get(objId));
+      if (obj) {
+        const label = formatObjectLabel(obj.type);
+        const parts = [];
+        if (fieldSet.has('text')) {
+          const snippet = shortSnippet(obj.text);
+          parts.push(snippet ? `edited text to "${snippet}"` : 'cleared text');
+        }
+        if (fieldSet.has('color')) parts.push('changed color');
+        if (fieldSet.has('textColor')) parts.push('changed text color');
+        if (fieldSet.has('fontFamily') || fieldSet.has('fontSize')) parts.push('changed font');
+        if (fieldSet.has('rotation')) parts.push(`rotated to ${obj.rotation}°`);
+        if (fieldSet.has('w') || fieldSet.has('h')) parts.push('resized');
+        if (fieldSet.has('x') || fieldSet.has('y')) parts.push('moved');
+        if (fieldSet.has('zIndex')) parts.push('reordered layer');
+        if (fieldSet.has('type')) parts.push(`changed type to ${obj.type}`);
+
+        const details = parts.length > 0
+          ? `Updated ${label}: ${parts.join(', ')}`
+          : `Updated ${label}`;
+        await logActivity(boardId, userId, 'object.updated', details);
+      }
+    } else if (group.updates.size > 1) {
+      await logActivity(boardId, userId, 'object.updated', `Batch updated ${group.updates.size} objects`);
+    }
+
+    // 3. Log object deletions
+    if (group.deletes.size === 1) {
+      const [, info] = [...group.deletes.entries()][0];
+      const label = formatObjectLabel(info?.type);
+      const snippet = shortSnippet(info?.text);
+      const details = snippet ? `Deleted ${label} "${snippet}"` : `Deleted ${label}`;
+      await logActivity(boardId, userId, 'object.deleted', details);
+    } else if (group.deletes.size > 1) {
+      await logActivity(boardId, userId, 'object.deleted', `Batch deleted ${group.deletes.size} objects`);
+    }
+
+    // 4. Log background color changes
+    if (group.bgColors.length > 0) {
+      const color = group.bgColors[group.bgColors.length - 1];
+      await logActivity(boardId, userId, 'board.background', `Changed background color to ${color}`);
+    }
+
+    // 5. Log board renames
+    if (group.renames.length > 0) {
+      const name = group.renames[group.renames.length - 1];
+      await logActivity(boardId, userId, 'board.renamed', `Renamed board to "${name}"`);
+    }
+  }
+}
 
 /**
  * Creates a room manager instance tracking active Y.Doc instances per boardId.
@@ -33,6 +167,7 @@ export function createRoomManager({
    *   ydoc: Y.Doc,
    *   sockets: Set<unknown>,
    *   dirty: { upserts: Set<string>, deletes: Set<string>, metaKeys: Set<string> },
+   *   pendingLogs: Array<object>,
    *   flushTimer: ReturnType<typeof setTimeout>|null,
    *   evictTimer: ReturnType<typeof setTimeout>|null,
    *   loadingPromise: Promise<void>|null,
@@ -70,12 +205,47 @@ export function createRoomManager({
     }
   }
 
+  function hasPendingPersistence(room) {
+    return (
+      room.dirty.upserts.size > 0
+      || room.dirty.deletes.size > 0
+      || room.dirty.metaKeys.size > 0
+      || room.pendingLogs.length > 0
+    );
+  }
+
   function scheduleEviction(room) {
     if (room.evictTimer) clearTimeout(room.evictTimer);
     room.evictTimer = setTimeout(() => {
       room.evictTimer = null;
       const cur = rooms.get(room.boardId);
       if (!cur || cur.sockets.size > 0) return;
+      if (hasPendingPersistence(cur)) {
+        // Retry flushing dirty edits/logs before evicting so transient DB errors never lose data
+        flushRoom(cur.boardId)
+          .then(() => {
+            const latest = rooms.get(room.boardId);
+            if (!latest || latest.sockets.size > 0) return;
+            if (hasPendingPersistence(latest)) {
+              scheduleEviction(latest);
+              return;
+            }
+            if (latest.flushTimer) {
+              clearTimeout(latest.flushTimer);
+              latest.flushTimer = null;
+            }
+            latest.ydoc.destroy();
+            rooms.delete(room.boardId);
+          })
+          .catch((err) => {
+            console.error(`Pre-eviction flush failed for ${room.boardId}:`, err.message);
+            const latest = rooms.get(room.boardId);
+            if (latest && latest.sockets.size === 0) {
+              scheduleEviction(latest);
+            }
+          });
+        return;
+      }
       if (cur.flushTimer) {
         clearTimeout(cur.flushTimer);
         cur.flushTimer = null;
@@ -95,6 +265,7 @@ export function createRoomManager({
     objectsMap.observeDeep((events, tr) => {
       const src = tr?.origin?.source;
       if (src !== 'ws') return;
+      const userId = tr?.origin?.userId || null;
 
       for (const ev of events) {
         if (ev.target === objectsMap) {
@@ -102,9 +273,40 @@ export function createRoomManager({
             if (change.action === 'delete') {
               room.dirty.deletes.add(objId);
               room.dirty.upserts.delete(objId);
+              let deletedInfo = null;
+              try {
+                if (change.oldValue) {
+                  const plain = yEntryToPlainObject(room.boardId, objId, change.oldValue);
+                  if (plain) {
+                    deletedInfo = { type: plain.type, text: plain.text };
+                  }
+                }
+              } catch {
+                // Ignore if oldValue cannot be inspected
+              }
+              room.pendingLogs.push({ userId, action: 'delete', objId, deletedInfo });
+            } else if (change.action === 'add') {
+              room.dirty.upserts.add(objId);
+              room.dirty.deletes.delete(objId);
+              room.pendingLogs.push({ userId, action: 'add', objId });
             } else {
               room.dirty.upserts.add(objId);
               room.dirty.deletes.delete(objId);
+              const fieldSet = new Set();
+              // For top-level entry replacement, diff plain fields when available instead of copying objId keys;
+              // Yjs marks replaced nested Y.Maps as deleted (empty oldValue), so fallback logs "Updated <label>".
+              try {
+                const prevPlain = change.oldValue ? yEntryToPlainObject(room.boardId, objId, change.oldValue) : null;
+                const nextPlain = yEntryToPlainObject(room.boardId, objId, objectsMap.get(objId));
+                if (prevPlain && nextPlain) {
+                  for (const k of Object.keys(nextPlain)) {
+                    if (prevPlain[k] !== nextPlain[k]) fieldSet.add(k);
+                  }
+                }
+              } catch {
+                // Ignore if oldValue cannot be inspected
+              }
+              room.pendingLogs.push({ userId, action: 'update', objId, fields: fieldSet });
             }
           }
         } else if (ev.path && ev.path.length > 0) {
@@ -112,6 +314,11 @@ export function createRoomManager({
           if (objectsMap.has(objId)) {
             room.dirty.upserts.add(objId);
             room.dirty.deletes.delete(objId);
+            const fieldSet = new Set();
+            if (ev.changes?.keys) {
+              for (const k of ev.changes.keys.keys()) fieldSet.add(k);
+            }
+            room.pendingLogs.push({ userId, action: 'update', objId, fields: fieldSet });
           }
         }
       }
@@ -123,16 +330,25 @@ export function createRoomManager({
       if (src === 'db-seed' || src === 'rest-sync' || src === 'server-guard') return;
 
       const actorRole = tr?.origin?.role;
+      const userId = tr?.origin?.userId || null;
       for (const key of ev.keysChanged) {
         if (key === 'name') {
           if (actorRole !== 'owner') {
             // Protect owner-only board rename privilege at the CRDT layer
+            room.lastNameReverted = true;
             room.ydoc.transact(() => {
               metaMap.set('name', room.lastOwnerName);
             }, { source: 'server-guard' });
             continue;
           }
-          room.lastOwnerName = String(metaMap.get('name') || '');
+          const nextName = String(metaMap.get('name') || '').trim();
+          if (nextName === room.lastOwnerName) continue;
+          room.lastOwnerName = nextName;
+          room.pendingLogs.push({ userId, action: 'rename', name: nextName });
+        }
+        if (key === 'bgColor') {
+          const nextBg = metaMap.get('bgColor');
+          room.pendingLogs.push({ userId, action: 'bgColor', color: nextBg });
         }
         if (key === 'bgColor' || key === 'name') {
           room.dirty.metaKeys.add(key);
@@ -158,10 +374,12 @@ export function createRoomManager({
         ydoc,
         sockets: new Set(),
         dirty: { upserts: new Set(), deletes: new Set(), metaKeys: new Set() },
+        pendingLogs: [],
         flushTimer: null,
         evictTimer: null,
         loadingPromise: null,
         lastOwnerName: '',
+        lastNameReverted: false,
         onBroadcast: null,
       };
       attachDocObservers(room);
@@ -216,7 +434,20 @@ export function createRoomManager({
   async function flushRoom(boardId) {
     const room = rooms.get(boardId);
     if (!room) return { upserted: 0, deleted: 0, metaUpdated: 0 };
-    return flushDirtyRoomToDb(boardId, room.ydoc, room.dirty);
+    const logsToProcess = room.pendingLogs;
+    room.pendingLogs = [];
+    try {
+      const res = await flushDirtyRoomToDb(boardId, room.ydoc, room.dirty);
+      if (logsToProcess && logsToProcess.length > 0) {
+        await processPendingRoomLogs(boardId, room.ydoc, logsToProcess);
+      }
+      return res;
+    } catch (err) {
+      if (logsToProcess && logsToProcess.length > 0) {
+        room.pendingLogs = logsToProcess.concat(room.pendingLogs);
+      }
+      throw err;
+    }
   }
 
   function getEncodedSyncState(boardId) {
@@ -255,9 +486,8 @@ export function createRoomManager({
     }
 
     const room = await acquireRoom(boardId);
-    const metaMap = room.ydoc.getMap('meta');
-    const prevName = String(metaMap.get('name') || room.lastOwnerName || '');
     const capturedUpdates = [];
+    room.lastNameReverted = false;
     const onDocUpdate = (u, origin) => {
       if (origin?.source === 'ws' || origin?.source === 'server-guard') {
         capturedUpdates.push(u);
@@ -271,13 +501,15 @@ export function createRoomManager({
         role: actorMeta.role,
       });
     } catch {
+      room.lastNameReverted = false;
       return { ok: false, code: 'INVALID_UPDATE', error: 'Could not decode CRDT update' };
     } finally {
       room.ydoc.off('update', onDocUpdate);
     }
 
-    // If a non-owner tried renaming meta.name, the server-guard reverted it inside Y.Doc.
-    const revertedName = actorMeta.role !== 'owner' && String(metaMap.get('name') || '') === prevName && capturedUpdates.length > 1;
+    // Explicitly signaled by metaMap.observe when server-guard reverts a non-owner meta.name edit
+    const revertedName = room.lastNameReverted;
+    room.lastNameReverted = false;
     const broadcastUpdate = capturedUpdates.length > 0
       ? Buffer.from(Y.mergeUpdates(capturedUpdates)).toString('base64')
       : Buffer.from(updateBytes).toString('base64');

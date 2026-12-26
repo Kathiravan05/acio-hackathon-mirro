@@ -49,6 +49,32 @@ classDiagram
     +computeMirrorUpdates()
     +findHiddenObjectIds()
   }
+  class RealtimeGateway {
+    +attachRealtimeGateway()
+    +broadcastToBoard()
+    +handleAccessChange()
+    +getRoomStats()
+  }
+  class RoomManager {
+    +acquireRoom()
+    +applyClientUpdate()
+    +applyRestMutation()
+    +notifyAccessChange()
+    +flushRoom()
+  }
+  class RealtimeSync {
+    +sanitizeCrdtObject()
+    +seedRoomDocFromDb()
+    +flushDirtyRoomToDb()
+  }
+  class PresenceTracker {
+    +join()
+    +leave()
+    +updateCursor()
+    +updateSelection()
+    +updateTransform()
+    +updateRole()
+  }
 
   AppExpress --> AuthMiddleware
   AppExpress --> AuthService
@@ -56,6 +82,12 @@ classDiagram
   AppExpress --> ObjectService
   AppExpress --> ShareService
   ObjectService --> BoardGeometryUtils
+  ObjectService --> RoomManager
+  BoardService --> RoomManager
+  ShareService --> RoomManager
+  RealtimeGateway --> RoomManager
+  RealtimeGateway --> PresenceTracker
+  RoomManager --> RealtimeSync
 ```
 
 [← Back to UML & Workflows](../workflows.md)

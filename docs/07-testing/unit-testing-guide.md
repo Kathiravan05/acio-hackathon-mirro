@@ -33,10 +33,10 @@ tests/
 │   ├── auth.test.js               # TC_AUTH_001..015 (scrypt, SHA-256 tokens, RBAC, requireAuth, requireBoardRole)
 │   ├── validation.test.js         # TC_VAL_001..012 (allowlists, bounds clamping, rotation, XSS color guard, JSON)
 │   ├── business-logic.test.js     # TC_BL_001..014 (IDs, bounds, layer ordering, mirror geometry, hidden objects)
-│   ├── client-modules.test.js     # TC_CLIENT_001..008 (public/js/core/undo.js + public/js/core/api.js)
+│   ├── client-modules.test.js     # TC_CLIENT_001..009 (public/js/core/undo.js + public/js/core/api.js + editor)
 │   ├── realtime-gateway.test.js   # TC_WS_001..007 (WS path/token auth, 401/403/404, keepalive, cleanup)
-│   ├── realtime-crdt.test.js      # TC_CRDT_001..008 + TC_SHARE_001 (sanitizer, room, merge, RBAC, DB flush, share links)
-│   ├── realtime-client.test.js    # TC_CLIENT_RT_001..006 (yjs.min.js sync, clock/undo, offline queue, batch, live access)
+│   ├── realtime-crdt.test.js      # TC_CRDT_001..010 + TC_SHARE_001 (sanitizer, room, merge, RBAC, DB flush, share links, 12-editor stress, activity logs)
+│   ├── realtime-client.test.js    # TC_CLIENT_RT_001..007 (yjs.min.js sync, clock/undo, offline queue & watchdog, batch, live access)
 │   └── realtime-presence.test.js  # TC_PRES_001..007 (presence sanitizer, WS cursor/selection/drag relay, badges, expiry)
 ├── integration/
 │   └── database.test.js           # TC_DB_001..008 (schema.sql tables/FKs/seeds, pool config, eval gate, SQLi audit)
@@ -86,7 +86,7 @@ node --test tests/integration/database.test.js
 
 - **PASS (`✔`)**: All assertions in the test resolved without throwing.
 - **FAIL (`✖`)**: An assertion failed (`AssertionError`) or an unexpected exception occurred; Node prints expected vs actual diffs and the exact file/line stack trace.
-- **SKIP (`-`)**: Only occurs if `{ skip: true }` is passed explicitly (Mirro's 55 unit/integration cases have `0` skipped tests).
+- **SKIP (`-`)**: Only occurs if `{ skip: true }` is passed explicitly (Mirro's 90 unit/integration cases have `0` skipped tests).
 
 ### Example Successful Output (`npm test`)
 
@@ -98,7 +98,7 @@ node --test tests/integration/database.test.js
   Lines: 100.00% | Branches: 97.96% | Functions: 100.00%
 
 === Final Result ===
-Total: 116 | Passed: 107 | Failed: 0 | Skipped: 9
+Total: 120 | Passed: 111 | Failed: 0 | Skipped: 9
 Saved readable HTML report : tests/reports/test-report.html
 Saved Markdown report      : tests/reports/test-report.md
 ```
@@ -122,7 +122,7 @@ Saved Markdown report      : tests/reports/test-report.md
 
 Running `npm run test:coverage` (and `npm test`) captures Node's native `--experimental-test-coverage` metrics across core backend and realtime modules (`board.constants.js`, `auth.middleware.js`, `realtime.auth.js`, `realtime.presence.js`, `realtime.sync.js`, `board-geometry.js`, `crypto.js`, `format.js`, `validation.js`), printing **Lines**, **Branches**, and **Functions** percentages.
 
-### Verified Coverage Results (Actual Execution — `npm run test:coverage`, 86/86 PASS)
+### Verified Coverage Results (Actual Execution — `npm run test:coverage`, 88/88 PASS)
 
 | File | Line % | Branch % | Funcs % |
 | --- | --- | --- | --- |
@@ -130,12 +130,12 @@ Running `npm run test:coverage` (and `npm test`) captures Node's native `--exper
 | `src/middleware/auth.middleware.js` | `100.00%` | `100.00%` | `100.00%` |
 | `src/modules/realtime/realtime.auth.js` | `100.00%` | `100.00%` | `100.00%` |
 | `src/modules/realtime/realtime.presence.js` | `100.00%` | `98.11%` | `100.00%` |
-| `src/modules/realtime/realtime.sync.js` | `100.00%` | `98.86%` | `100.00%` |
+| `src/modules/realtime/realtime.sync.js` | `100.00%` | `98.88%` | `100.00%` |
 | `src/utils/board-geometry.js` | `100.00%` | `97.12%` | `100.00%` |
 | `src/utils/crypto.js` | `100.00%` | `91.30%` | `100.00%` |
 | `src/utils/format.js` | `100.00%` | `100.00%` | `100.00%` |
-| `src/utils/validation.js` | `100.00%` | `98.80%` | `100.00%` |
-| **All covered files** | **`100.00%`** | **`97.96%`** | **`100.00%`** |
+| `src/utils/validation.js` | `100.00%` | `98.82%` | `100.00%` |
+| **All covered files** | **`100.00%`** | **`97.97%`** | **`100.00%`** |
 
 ---
 
@@ -188,10 +188,10 @@ Example: testing a helper such as `normalizeRotation(value)` from `src/utils/val
 
 ## 9. Test Execution Summary (Actual Latest Run)
 
-- **Orchestrated suite:** `npm test` (`tests/run-all.mjs`) defines all 4 sets (`116` total items across Sets 1–4) and saves `tests/reports/test-report.html` and `tests/reports/test-report.md`.
-- **Verified offline runs:** **`107 / 107` passed** (`21/21` in `node --test tests/unit.test.js` + `86/86` in `npm run test:coverage` across all 8 unit suites and `tests/integration/database.test.js`).
+- **Orchestrated suite:** `npm test` (`tests/run-all.mjs`) defines all 4 sets (`118` total items across Sets 1–4) and saves `tests/reports/test-report.html` and `tests/reports/test-report.md`.
+- **Verified offline runs:** **`109 / 109` passed** (`21/21` in `node --test tests/unit.test.js` + `88/88` in `npm run test:coverage` across all 8 unit suites and `tests/integration/database.test.js`).
 - **Failed / Skipped:** **0** failed in the verified runs above, **9** Set 4 live API/RBAC groups auto-skipped offline *(automatically run when Express + MySQL + `ENABLE_EVAL_HOOKS=true` are active)*.
-- **Coverage (`npm run test:coverage`):** **100.00% line**, **97.96% branch**, **100.00% function** across 9 covered `src/` modules.
+- **Coverage (`npm run test:coverage`):** **100.00% line**, **97.97% branch**, **100.00% function** across 9 covered `src/` modules.
 
 ---
 

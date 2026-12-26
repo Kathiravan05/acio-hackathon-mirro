@@ -154,7 +154,7 @@ Complete relational database specification for **Mirro**, derived directly from 
 ### 3.10 `activity_logs`
 | Field | Type | Null | Default | Constraints | Description |
 | --- | --- | --- | --- | --- | --- |
-| `id` | `VARCHAR(64)` | NO | — | `PRIMARY KEY` | Prefixed log ID (`act_<hex>`). |
+| `id` | `VARCHAR(64)` | NO | — | `PRIMARY KEY` | Prefixed log ID (`log_<hex>`). |
 | `board_id` | `VARCHAR(64)` | NO | — | `FK → boards.id (CASCADE), IDX(board_id, created_at)` | Target board. |
 | `user_id` | `VARCHAR(64)` | YES | `NULL` | `FK → users.id (SET NULL)` | Actor user ID. |
 | `action` | `VARCHAR(64)` | NO | — | — | Action key (e.g., `board.created`, `object.updated`). |

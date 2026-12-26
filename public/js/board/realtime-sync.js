@@ -50,8 +50,62 @@ function createRealtimeSyncClient(options = {}) {
   let reconnectAttempts = 0;
   let reconnectTimer = null;
   let pingTimer = null;
+  let pongTimer = null;
   let pendingUpdates = [];
+  let inFlightUpdates = [];
+  let nextClientSeq = 1;
+  let listenersBound = false;
   let config = null;
+
+  function isBrowserOffline() {
+    return typeof navigator !== 'undefined' && navigator.onLine === false;
+  }
+
+  function getOfflineQueueKey(boardId) {
+    return boardId ? `mirro_offline_queue:${boardId}` : '';
+  }
+
+  function persistOfflineQueue() {
+    const key = getOfflineQueueKey(config?.boardId);
+    if (!key || typeof localStorage === 'undefined' || !localStorage) return;
+    try {
+      const combined = [
+        ...inFlightUpdates.map((item) => item.update),
+        ...pendingUpdates,
+      ];
+      if (combined.length === 0) {
+        localStorage.removeItem(key);
+        return;
+      }
+      const merged = combined.length === 1 ? combined[0] : YLib.mergeUpdates(combined);
+      localStorage.setItem(key, uint8ToBase64(merged));
+    } catch {
+      // Ignore storage quota or restricted-context errors without breaking live editing
+    }
+  }
+
+  function loadPersistedOfflineQueue(boardId) {
+    const key = getOfflineQueueKey(boardId);
+    if (!key || typeof localStorage === 'undefined' || !localStorage) return null;
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      const bytes = base64ToUint8(raw);
+      return bytes.length > 0 ? bytes : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function clearPersistedOfflineQueue(boardId) {
+    const key = getOfflineQueueKey(boardId);
+    if (!key || typeof localStorage === 'undefined' || !localStorage) return;
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   function emitStatus(status, label) {
     if (typeof config?.onStatusChange === 'function') {
@@ -133,11 +187,56 @@ function createRealtimeSyncClient(options = {}) {
     };
   }
 
+  function requeueInFlight() {
+    if (inFlightUpdates.length === 0) return;
+    const unacked = inFlightUpdates.map((item) => item.update);
+    inFlightUpdates = [];
+    pendingUpdates = [...unacked, ...pendingUpdates];
+    persistOfflineQueue();
+  }
+
+  function clearHeartbeatTimers() {
+    if (pingTimer) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+    if (pongTimer) {
+      clearTimeout(pongTimer);
+      pongTimer = null;
+    }
+  }
+
+  function closeSocketSilently() {
+    clearHeartbeatTimers();
+    if (!ws) return;
+    const prev = ws;
+    ws = null;
+    prev.onopen = null;
+    prev.onmessage = null;
+    prev.onclose = null;
+    prev.onerror = null;
+    try {
+      prev.close();
+    } catch {
+      // ignore close errors
+    }
+  }
+
   function flushPendingUpdates() {
-    if (!ws || ws.readyState !== 1 || pendingUpdates.length === 0) return;
+    if (!ws || ws.readyState !== 1 || isBrowserOffline() || pendingUpdates.length === 0) return;
     const merged = pendingUpdates.length === 1 ? pendingUpdates[0] : YLib.mergeUpdates(pendingUpdates);
     pendingUpdates = [];
-    ws.send(JSON.stringify({ type: 'yjs:update', update: uint8ToBase64(merged) }));
+    const clientSeq = nextClientSeq++;
+    inFlightUpdates.push({ clientSeq, update: merged });
+    try {
+      ws.send(JSON.stringify({ type: 'yjs:update', update: uint8ToBase64(merged), clientSeq }));
+    } catch {
+      inFlightUpdates.pop();
+      pendingUpdates.unshift(merged);
+      requeueInFlight();
+      closeSocketSilently();
+      scheduleReconnect();
+    }
   }
 
   function buildWsUrl() {
@@ -147,7 +246,15 @@ function createRealtimeSyncClient(options = {}) {
   }
 
   function scheduleReconnect() {
-    if (destroyed || reconnectTimer) return;
+    if (destroyed) return;
+    if (isBrowserOffline()) {
+      connected = false;
+      requeueInFlight();
+      closeSocketSilently();
+      emitStatus('offline', 'Offline');
+      return;
+    }
+    if (reconnectTimer) return;
     reconnectAttempts += 1;
     const delay = Math.min(10000, 1000 * Math.pow(2, Math.min(4, reconnectAttempts - 1)));
     emitStatus('reconnecting', 'Reconnecting...');
@@ -157,14 +264,95 @@ function createRealtimeSyncClient(options = {}) {
     }, delay);
   }
 
+  function handleBrowserOffline() {
+    if (destroyed || !config) return;
+    connected = false;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    requeueInFlight();
+    closeSocketSilently();
+    emitStatus('offline', 'Offline');
+  }
+
+  function handleBrowserOnline() {
+    if (destroyed || !config) return;
+    if (isBrowserOffline()) return;
+    reconnectAttempts = 0;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (ws && ws.readyState === 1) {
+      flushPendingUpdates();
+      emitStatus('live', 'Live');
+      return;
+    }
+    emitStatus('connecting', 'Reconnecting...');
+    connectSocket();
+  }
+
+  function bindNetworkListeners() {
+    if (listenersBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    window.addEventListener('offline', handleBrowserOffline);
+    window.addEventListener('online', handleBrowserOnline);
+    listenersBound = true;
+  }
+
+  function unbindNetworkListeners() {
+    if (!listenersBound || typeof window === 'undefined' || typeof window.removeEventListener !== 'function') return;
+    window.removeEventListener('offline', handleBrowserOffline);
+    window.removeEventListener('online', handleBrowserOnline);
+    listenersBound = false;
+  }
+
+  function startHeartbeat() {
+    clearHeartbeatTimers();
+    const intervalMs = Number(config?.pingIntervalMs) > 0 ? Number(config.pingIntervalMs) : 10000;
+    const pongTimeoutMs = Number(config?.pongTimeoutMs) > 0 ? Number(config.pongTimeoutMs) : 4000;
+    pingTimer = setInterval(() => {
+      if (!ws || ws.readyState !== 1) return;
+      if (isBrowserOffline()) {
+        handleBrowserOffline();
+        return;
+      }
+      try {
+        ws.send(JSON.stringify({ type: 'ping' }));
+      } catch {
+        connected = false;
+        requeueInFlight();
+        closeSocketSilently();
+        scheduleReconnect();
+        return;
+      }
+      if (!pongTimer) {
+        pongTimer = setTimeout(() => {
+          pongTimer = null;
+          if (destroyed) return;
+          connected = false;
+          requeueInFlight();
+          closeSocketSilently();
+          scheduleReconnect();
+        }, pongTimeoutMs);
+      }
+    }, intervalMs);
+  }
+
   function connectSocket() {
     if (destroyed || !config?.boardId || !config?.token) return;
+    if (isBrowserOffline()) {
+      connected = false;
+      emitStatus('offline', 'Offline');
+      return;
+    }
     const WsCtor = config.WebSocketCtor || (typeof WebSocket !== 'undefined' ? WebSocket : null);
     if (!WsCtor) {
       emitStatus('offline', 'Offline');
       return;
     }
 
+    closeSocketSilently();
     try {
       ws = new WsCtor(buildWsUrl());
     } catch {
@@ -173,16 +361,15 @@ function createRealtimeSyncClient(options = {}) {
     }
 
     ws.onopen = () => {
+      if (isBrowserOffline()) {
+        handleBrowserOffline();
+        return;
+      }
       connected = true;
       reconnectAttempts = 0;
       emitStatus('live', 'Live');
       flushPendingUpdates();
-      if (pingTimer) clearInterval(pingTimer);
-      pingTimer = setInterval(() => {
-        if (ws && ws.readyState === 1) {
-          ws.send(JSON.stringify({ type: 'ping' }));
-        }
-      }, 25000);
+      startHeartbeat();
     };
 
     ws.onmessage = (event) => {
@@ -194,11 +381,26 @@ function createRealtimeSyncClient(options = {}) {
       }
       if (!msg || typeof msg.type !== 'string') return;
 
+      if (msg.type === 'pong') {
+        if (pongTimer) {
+          clearTimeout(pongTimer);
+          pongTimer = null;
+        }
+        return;
+      }
+
+      if (msg.type === 'yjs:ack' && msg.clientSeq !== undefined) {
+        inFlightUpdates = inFlightUpdates.filter((item) => item.clientSeq !== msg.clientSeq);
+        persistOfflineQueue();
+        return;
+      }
+
       if (msg.type === 'yjs:sync' && msg.state) {
         active = true;
         const syncBytes = base64ToUint8(msg.state);
         const canReplaceDoc = !hasSyncedFromServer
           && pendingUpdates.length === 0
+          && inFlightUpdates.length === 0
           && (!undoManager || undoManager.undoStack.length === 0);
         hasSyncedFromServer = true;
         if (canReplaceDoc) {
@@ -243,11 +445,10 @@ function createRealtimeSyncClient(options = {}) {
 
     ws.onclose = (event) => {
       connected = false;
-      if (pingTimer) {
-        clearInterval(pingTimer);
-        pingTimer = null;
-      }
+      clearHeartbeatTimers();
+      requeueInFlight();
       if (event?.code === 4003) {
+        clearPersistedOfflineQueue(config?.boardId);
         destroyed = true;
         active = false;
         emitStatus('offline', 'Access removed');
@@ -292,10 +493,29 @@ function createRealtimeSyncClient(options = {}) {
 
     ydoc.on('update', (update, origin) => {
       if (origin !== LOCAL_ORIGIN && origin !== undoManager) return;
-      if (ws && ws.readyState === 1) {
-        ws.send(JSON.stringify({ type: 'yjs:update', update: uint8ToBase64(update) }));
+      if (ws && ws.readyState === 1 && !isBrowserOffline()) {
+        const clientSeq = nextClientSeq++;
+        inFlightUpdates.push({ clientSeq, update });
+        persistOfflineQueue();
+        try {
+          ws.send(JSON.stringify({ type: 'yjs:update', update: uint8ToBase64(update), clientSeq }));
+        } catch {
+          inFlightUpdates.pop();
+          pendingUpdates.push(update);
+          connected = false;
+          requeueInFlight();
+          closeSocketSilently();
+          scheduleReconnect();
+        }
       } else {
         pendingUpdates.push(update);
+        persistOfflineQueue();
+        if (isBrowserOffline()) {
+          connected = false;
+          requeueInFlight();
+          closeSocketSilently();
+          emitStatus('offline', 'Offline');
+        }
       }
       if (typeof config?.onStateApplied === 'function') {
         config.onStateApplied(exportSnapshot(), { isInitialSync: false, local: true });
@@ -333,9 +553,21 @@ function createRealtimeSyncClient(options = {}) {
       seedDoc.destroy();
     }
 
+    const persistedBytes = loadPersistedOfflineQueue(opts.boardId);
+    if (persistedBytes) {
+      // Restore offline edits queued prior to a page reload so they render immediately and merge on reconnect
+      try {
+        YLib.applyUpdate(initialDoc, persistedBytes, REMOTE_ORIGIN);
+        pendingUpdates.push(persistedBytes);
+      } catch {
+        clearPersistedOfflineQueue(opts.boardId);
+      }
+    }
+
     bindDoc(initialDoc);
     active = true;
-    emitStatus('connecting', 'Connecting...');
+    bindNetworkListeners();
+    emitStatus(isBrowserOffline() ? 'offline' : 'connecting', isBrowserOffline() ? 'Offline' : 'Connecting...');
     emitUndoState();
     connectSocket();
   }
@@ -440,22 +672,12 @@ function createRealtimeSyncClient(options = {}) {
     connected = false;
     active = false;
     hasSyncedFromServer = false;
+    unbindNetworkListeners();
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
-    if (pingTimer) {
-      clearInterval(pingTimer);
-      pingTimer = null;
-    }
-    if (ws) {
-      try {
-        ws.close();
-      } catch {
-        // ignore close errors
-      }
-      ws = null;
-    }
+    closeSocketSilently();
     if (undoManager) {
       undoManager.destroy();
       undoManager = null;
@@ -465,6 +687,7 @@ function createRealtimeSyncClient(options = {}) {
       ydoc = null;
     }
     pendingUpdates = [];
+    inFlightUpdates = [];
     objectsMap = null;
     metaMap = null;
   }
@@ -543,6 +766,7 @@ function createRealtimeSyncClient(options = {}) {
     isActive: () => active,
     isConnected: () => connected,
     getPendingCount: () => pendingUpdates.length,
+    getInFlightCount: () => inFlightUpdates.length,
     getUndoState: () => ({
       canUndo: Boolean(undoManager && undoManager.undoStack.length > 0),
       canRedo: Boolean(undoManager && undoManager.redoStack.length > 0),

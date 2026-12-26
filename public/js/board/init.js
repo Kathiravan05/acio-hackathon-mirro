@@ -45,7 +45,12 @@ function updateSelectionUI() {
   rotateStepBtn.hidden = !hasTextObj;
 
   editSelectedBtn.style.display = single && single.type !== 'connector' ? '' : 'none';
-  if (single && single.type === 'frame') {
+  const isEditingSingle = Boolean(single && editingId === single.id);
+  editSelectedBtn.classList.toggle('active', isEditingSingle);
+  if (isEditingSingle) {
+    editSelectedBtn.textContent = 'Done';
+    editSelectedBtn.title = 'Finish editing text (Ctrl+Enter or click outside)';
+  } else if (single && single.type === 'frame') {
     editSelectedBtn.textContent = 'Rename';
     editSelectedBtn.title = 'Rename frame (Enter)';
   } else {
@@ -228,11 +233,35 @@ document.addEventListener('click', (e) => {
   }
 });
 
+editSelectedBtn.addEventListener('mousedown', (e) => {
+  // Keep inlineEditor focused until click runs so clicking "Done" closes instead of blur+reopening
+  if (editingId) e.preventDefault();
+});
+
 editSelectedBtn.addEventListener('click', () => {
-  if (selectedIds.size === 1) openInlineEditor(findObj([...selectedIds][0]));
+  if (selectedIds.size !== 1) return;
+  const targetId = [...selectedIds][0];
+  if (editingId === targetId) {
+    closeInlineEditor(true);
+    return;
+  }
+  openInlineEditor(findObj(targetId));
 });
 
 deleteSelectedBtn.addEventListener('click', () => deleteSelected({ skipConfirm: false }));
+
+if (closeSelectionBtn) {
+  closeSelectionBtn.addEventListener('mousedown', (e) => {
+    if (editingId) e.preventDefault();
+  });
+  closeSelectionBtn.addEventListener('click', () => {
+    if (editingId) closeInlineEditor(true);
+    closeStackPopover();
+    selectedIds.clear();
+    updateSelectionUI();
+    scheduleRender();
+  });
+}
 
 document.addEventListener('keydown', (e) => {
   const tag = document.activeElement?.tagName;

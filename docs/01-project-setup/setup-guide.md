@@ -1,12 +1,12 @@
 # Mirro — Project Setup Guide
 
-Complete instructions for cloning, configuring, running, testing, and deploying **Mirro** (Milestones M1 & M2 Complete).
+Complete instructions for cloning, configuring, running, testing, and deploying **Mirro** (Milestones M1, M2 & M3 Complete).
 
 ---
 
 ## 1. Project Overview
 
-Mirro is a lightweight collaborative whiteboard built with **plain HTML5, CSS3, Vanilla JavaScript (HiDPI Canvas 2D)**, **Node.js 22 (ESM + Express 5)**, and **MySQL 8+ / MariaDB 10.6+**. It is engineered for **low-memory environments** (2 GB RAM locally, 160–256 MB RAM cloud hosts) with only **3 runtime npm dependencies** (`dotenv`, `express`, `mysql2`) and zero frontend build steps.
+Mirro is a lightweight collaborative whiteboard built with **plain HTML5, CSS3, Vanilla JavaScript (HiDPI Canvas 2D + self-hosted Yjs CRDT)**, **Node.js 22 (ESM + Express 5 + `ws`)**, and **MySQL 8+ / MariaDB 10.6+**. It is engineered for **low-memory environments** (2 GB RAM locally, 160–256 MB RAM cloud hosts) with only **5 runtime npm dependencies** (`dotenv`, `express`, `mysql2`, `ws`, `yjs`) and zero frontend build steps.
 
 ---
 
@@ -100,7 +100,7 @@ npm run start:lowmem
 Expected startup console output:
 
 ```text
-Mirro running on http://localhost:3000 (bound to ::)
+Mirro running on http://localhost:3000 (HTTP + WS bound to ::)
 MySQL connected -> db="mirro" host="localhost"
 ```
 
@@ -145,7 +145,7 @@ This prints a plain-English summary in the terminal and automatically saves read
 - `tests/reports/test-report.html` (open in any web browser)
 - `tests/reports/test-report.md`
 
-Set 4 (Live Server & MySQL checks) is detected automatically: when running offline, Sets 1–3 (`76` checks) run and pass while Set 4 (`9` live feature groups) is cleanly marked `Skipped`.
+Set 4 (Live Server & MySQL checks) is detected automatically: when running offline, Sets 1–3 (`113` checks) run and pass while Set 4 (`9` live feature groups) is cleanly marked `Skipped` (`122` total checks).
 
 To include Set 4 (live MySQL & API role checks) inside `npm test`:
 1. Temporarily set `ENABLE_EVAL_HOOKS=true` in `.env`.
@@ -173,7 +173,7 @@ See [Unit Testing Guide](../07-testing/unit-testing-guide.md) and [Testing Strat
 
 | Symptom | Likely Cause | Resolution |
 | --- | --- | --- |
-| `Cannot find package 'dotenv'` or `'express'` | `node_modules` missing | Run `npm install` (or `npm install --omit=dev` in production) |
+| `Cannot find package 'dotenv'`, `'express'`, `'ws'`, or `'yjs'` | `node_modules` missing | Run `npm install` (or `npm install --omit=dev` in production) |
 | `MySQL connection check failed: ECONNREFUSED` | MySQL service stopped or wrong `DB_HOST`/`DB_PORT` | Start MySQL/MariaDB and verify `.env` host/port/user/password |
 | `ER_NO_SUCH_TABLE` on query | Schema not imported into `DB_NAME` | Run `mysql -u root -p mirro < sql/schema.sql` |
 | `401 Invalid or expired session` | Missing/expired token or old DB session | Sign in again at `/login`; confirm system clock is accurate |

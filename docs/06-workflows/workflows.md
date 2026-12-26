@@ -7,9 +7,15 @@ Every diagram below has its own dedicated page (**1 topic, 1 diagram per page**)
 | 1 | Use Case | System Actors & Core Capabilities | [View Diagram](./diagrams/use-case.md) |
 | 2.1 | Activity | User Registration & Auto-Workspace Flow | [View Diagram](./diagrams/registration-flow.md) |
 | 2.2 | Activity | Login & Safe Redirect Flow | [View Diagram](./diagrams/login-redirect-flow.md) |
-| 3.1 | Sequence | Canvas Object Creation & Rendering | [View Diagram](./diagrams/canvas-object-creation-sequence.md) |
-| 3.2 | Sequence | Share Link Creation & Collaborator Join | [View Diagram](./diagrams/share-link-join-sequence.md) |
-| 3.3 | Sequence | Real-Time CRDT Sync, Persistence & Live Presence (M3) | [View Diagram](./diagrams/crdt-realtime-sync-sequence.md) |
+| 3.1 | Sequence | M1: Auth, Workspaces, Boards & RBAC | [View Diagram](./diagrams/m1-auth-workspaces-boards-sequence.md) |
+| 3.2 | Sequence | M1: Share Links & Collaborator Join | [View Diagram](./diagrams/m1-share-link-join-sequence.md) |
+| 3.3 | Sequence | M2: Canvas Object Creation & Rendering | [View Diagram](./diagrams/m2-canvas-object-creation-sequence.md) |
+| 3.4 | Sequence | M2: Pan/Zoom, Select/Move/Resize & Undo/Redo | [View Diagram](./diagrams/m2-canvas-interact-undo-sequence.md) |
+| 3.5 | Sequence | M3: Realtime Collaboration Overview | [View Diagram](./diagrams/m3-realtime-overview-sequence.md) |
+| 3.6 | Sequence | M3: CRDT Sync, RBAC Guard & Debounced Persistence | [View Diagram](./diagrams/m3-crdt-sync-sequence.md) |
+| 3.7 | Sequence | M3: Live Cursors & Names (Ephemeral Presence) | [View Diagram](./diagrams/m3-live-cursors-presence-sequence.md) |
+| 3.8 | Sequence | M3: 10+ Concurrent Editors Without Conflicts | [View Diagram](./diagrams/m3-concurrent-editors-sequence.md) |
+| 3.9 | Sequence | M3: Reconnect & Offline Edits Merge | [View Diagram](./diagrams/m3-offline-reconnect-merge-sequence.md) |
 | 4 | Class / Module | Module & Class Responsibility Diagram | [View Diagram](./diagrams/module-class-responsibility.md) |
 | 5 | Component | Frontend Canvas Module Interaction | [View Diagram](./diagrams/frontend-canvas-interaction.md) |
 | 6.1 | State | Board Access & Session Lifecycle | [View Diagram](./diagrams/board-access-session-state.md) |

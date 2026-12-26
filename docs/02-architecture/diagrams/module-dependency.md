@@ -1,72 +1,194 @@
 # Module Dependency Diagram
 
-Shows import dependencies from `server.js` through `src/app.js`, feature modules, M3 realtime WebSocket/CRDT modules, middleware, utilities, constants, and the MySQL pool.
+Detailed import and dependency graph covering `server.js`, `src/app.js`, middleware, all 9 backend feature modules, the M3 realtime CRDT/WebSocket subsystem, shared infrastructure/utilities, and the frontend `public/js/` modules.
+
+> Split into focused diagrams so each graph renders at a readable scale instead of shrinking horizontally.
+
+## 1A. Backend Entry, Route Mounting & M3 Realtime
 
 ```mermaid
-flowchart TD
-  subgraph Entry["Entry &amp; App"]
-    Server["server.js"] --> App["src/app.js"]
-    Server --> Env["src/config/env.js"]
-    App --> ErrMW["middleware/error.middleware.js"]
+flowchart TB
+  Server["server.js"] --> Env["config/env.js"]
+  Server --> App["src/app.js"]
+  Server --> Pool["database/pool.js"]
+  Server --> RtGw["realtime.gateway.js (ws)"]
+  Pool --> Env
+
+  App --> ErrMW["middleware/error.middleware.js"]
+  App --> Routes
+
+  subgraph Routes["HTTP Route Modules (mounted in src/app.js)"]
+    direction TB
+    HealthR["health"] ~~~ AuthR["authentication"] ~~~ WsR["workspaces"]
+    TplR["templates"] ~~~ BoardR["boards"] ~~~ ObjR["objects"]
+    ShareR["sharing"] ~~~ LogR["logs"] ~~~ EvalR["eval (env-gated)"]
   end
 
-  subgraph RoutesMW["Routing &amp; HTTP Auth"]
-    ModRoutes["*.routes.js"]
-    AsyncMW["async-handler.js"]
-    AuthMW["auth.middleware.js"]
-    ModCtrl["*.controller.js"]
-    ModRoutes --> AsyncMW
-    ModRoutes --> AuthMW
-    ModRoutes --> ModCtrl
+  subgraph Realtime["M3 Realtime Subsystem (src/modules/realtime/)"]
+    direction TB
+    RtGw --> RtAuth["realtime.auth.js"]
+    RtGw --> RtPres["realtime.presence.js"]
+    RtGw --> RtRooms["realtime.rooms.js (Y.Doc)"]
+    RtRooms --> RtSync["realtime.sync.js (Yjs ↔ MySQL)"]
+    RtAuth --> Pool
+    RtSync --> Pool
   end
+```
 
-  subgraph Domain["Services &amp; Models"]
-    ModSvc["*.service.js (incl. board &amp; object)"]
-    ModVal["*.validation.js"]
-    ModModel["*.model.js (incl. object.model.js)"]
-    ModSvc --> ModVal
-    ModSvc --> ModModel
-  end
+## 1B. Cross-Module Service & Realtime Dependencies
 
-  subgraph Realtime["M3 Realtime (src/modules/realtime/)"]
-    RtGw["realtime.gateway.js (ws)"]
-    RtAuth["realtime.auth.js"]
-    RtRooms["realtime.rooms.js (Y.Doc)"]
-    RtSync["realtime.sync.js (Yjs ↔ MySQL)"]
-    RtPres["realtime.presence.js"]
-    RtGw --> RtAuth
-    RtGw --> RtRooms
-    RtGw --> RtPres
-    RtRooms --> RtSync
-  end
+```mermaid
+flowchart TB
+  AuthS["auth.service.js"]
+  WsS["workspace.service.js"]
+  WsM["workspace.model.js"]
+  TplM["template.model.js"]
+  BoardS["board.service.js"]
+  BoardM["board.model.js"]
+  ObjS["object.service.js"]
+  ObjM["object.model.js"]
+  ShareS["share.service.js"]
+  RtRooms["realtime.rooms.js"]
+  RtSync["realtime.sync.js"]
 
-  subgraph Shared["Utils, Constants &amp; DB"]
-    Utils["utils/validation, format, logger"]
-    Crypto["utils/crypto.js"]
-    Constants["constants/board.constants.js"]
-    Pool["database/pool.js"]
-    Utils --> Constants
-    Crypto --> Constants
-  end
+  AuthS --> WsS
+  AuthS --> BoardM
 
-  App --> ModRoutes
-  Server --> RtGw
-  Server --> Pool
-  ModCtrl --> ModSvc
-  ModSvc -->|"applyRestMutation"| RtRooms
-  ModSvc --> Utils
+  BoardS --> WsS
+  BoardS --> WsM
+  BoardS --> TplM
+  BoardS -->|"applyRestMutation"| RtRooms
+
+  ObjS --> BoardM
+  ObjS -->|"applyRestMutation"| RtRooms
+
+  ShareS -->|"notifyAccessChange"| RtRooms
+
+  RtRooms --> RtSync
+  RtSync -->|"listBoardObjects"| ObjM
+```
+
+## 1C. Shared Infrastructure & Utilities
+
+```mermaid
+flowchart LR
+  Constants["constants/board.constants.js"]
+  Env["config/env.js"]
+  Pool["database/pool.js"]
+  Crypto["utils/crypto.js"]
+  Validation["utils/validation.js"]
+  Format["utils/format.js"]
+  Logger["utils/logger.js"]
+  Geom["utils/board-geometry.js"]
+  AuthMW["middleware/auth.middleware.js"]
+  AsyncMW["middleware/async-handler.js"]
+
+  Pool --> Env
+  Crypto --> Constants
+  Validation --> Constants
+  Geom --> Validation
+  Logger --> Pool
+  Logger --> Crypto
   AuthMW --> Pool
   AuthMW --> Crypto
-  ModModel --> Pool
-  RtGw --> Crypto
-  RtAuth --> Pool
-  RtAuth --> Crypto
-  RtRooms --> Crypto
-  RtRooms --> Utils
-  RtSync --> Pool
-  RtSync --> Constants
-  RtSync --> Utils
-  RtSync --> ModModel
+```
+
+## 2. Backend Feature Module Layering & File Matrix
+
+Each HTTP feature module follows the same layered import chain:
+
+```mermaid
+flowchart LR
+  R["*.routes.js"] --> MW["auth.middleware / async-handler"]
+  R --> C["*.controller.js"]
+  C --> S["*.service.js"]
+  S --> V["*.validation.js"]
+  S --> M["*.model.js"]
+  M --> DB["database/pool.js"]
+```
+
+| Module | Internal Files | Shared Imports | Cross-Module Imports |
+|---|---|---|---|
+| `health/` | `health.routes.js` | `config/env.js` | — |
+| `authentication/` | `routes`, `controller`, `service`, `validation`, `model` | `auth.middleware`, `async-handler`, `pool`, `env`, `crypto`, `logger` | `workspace.service.js`, `board.model.js` |
+| `workspaces/` | `routes`, `controller`, `service`, `model` | `auth.middleware`, `async-handler`, `pool`, `crypto`, `logger` | — |
+| `templates/` | `routes`, `controller`, `model` | `auth.middleware`, `async-handler`, `pool` | — |
+| `boards/` | `routes`, `controller`, `service`, `model` | `auth.middleware`, `async-handler`, `pool`, `constants`, `crypto`, `validation`, `format`, `logger` | `workspace.service.js`, `workspace.model.js`, `template.model.js`, `realtime.rooms.js` |
+| `objects/` | `routes`, `controller`, `service`, `validation`, `model` | `auth.middleware`, `async-handler`, `pool`, `constants`, `crypto`, `validation`, `format`, `logger` | `board.model.js`, `realtime.rooms.js` |
+| `sharing/` | `routes`, `controller`, `service`, `model` | `auth.middleware`, `async-handler`, `pool`, `constants`, `crypto`, `logger` | `realtime.rooms.js` |
+| `logs/` | `routes`, `controller`, `model` | `auth.middleware`, `async-handler`, `pool` | — |
+| `eval/` | `routes`, `controller`, `service` | `async-handler`, `pool`, `env`, `crypto` | — |
+| `realtime/` | `gateway`, `auth`, `presence`, `rooms`, `sync` | `pool`, `constants`, `crypto`, `validation`, `format`, `logger` | `object.model.js` |
+
+## 3. Frontend Script Dependencies (`public/js/`)
+
+```mermaid
+flowchart TB
+  subgraph Pages["HTML Entry Pages"]
+    direction LR
+    Login["login / signup / share.html"]
+    DashPage["dashboard.html"]
+    BoardPage["board.html"]
+  end
+
+  subgraph SharedJS["core/, components/, vendor/"]
+    direction LR
+    Api["core/api.js"]
+    Undo["core/undo.js"]
+    Confirm["components/confirm.js"]
+    LogsUI["components/logs.js"]
+    ShareUI["components/share.js"]
+    Yjs["vendor/yjs.min.js"]
+  end
+
+  DashJS["pages/dashboard.js"]
+
+  subgraph BoardJS["board/ (Canvas 2D + M3 Realtime)"]
+    direction TB
+    Init["init.js"]
+    ApiSync["api-sync.js"]
+    RtSyncJS["realtime-sync.js"]
+    PresenceJS["presence.js"]
+    Interact["interactions.js"]
+    Layers["layers-stack.js"]
+    Editor["editor.js"]
+    HitTest["hit-testing.js"]
+    Renderer["renderer.js"]
+    GeomJS["geometry.js"]
+    State["state.js"]
+  end
+
+  Login --> Api
+  DashPage --> DashJS
+  DashJS --> Api
+  DashJS --> Confirm
+  DashJS --> LogsUI
+
+  BoardPage --> Init
+  BoardPage --> ShareUI
+  BoardPage --> LogsUI
+  BoardPage --> Confirm
+
+  Init --> ApiSync
+  Init --> RtSyncJS
+  Init --> PresenceJS
+  Init --> Renderer
+  Init --> Interact
+  Init --> Layers
+  Init --> State
+
+  ApiSync --> Api
+  ApiSync --> RtSyncJS
+  ApiSync --> Undo
+  RtSyncJS --> Yjs
+  RtSyncJS --> State
+  Interact --> HitTest
+  Interact --> GeomJS
+  Interact --> Editor
+  Renderer --> GeomJS
+  Renderer --> State
 ```
 
 [← Back to Software Architecture](../architecture.md)
+
+

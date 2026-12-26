@@ -20,7 +20,7 @@
   - Objects: `GET /api/boards/:boardId/objects`, `POST /api/boards/:boardId/objects`, `POST /api/boards/:boardId/objects/batch`, `PATCH /api/boards/:boardId/objects/:id`, `DELETE /api/boards/:boardId/objects/:id`
   - Sharing: `GET /api/boards/:boardId/access`, `POST /api/boards/:boardId/members`, `DELETE /api/boards/:boardId/members/:userId`, `POST /api/boards/:boardId/share-links`, `PATCH /api/boards/:boardId/share-links/:token`, `DELETE /api/boards/:boardId/share-links/:token`, `GET /api/share/:token`, `POST /api/share/:token/join`
   - Logs & Eval: `GET /api/boards/:boardId/logs`, `GET /api/audit-logs`, `POST /api/eval/session`
-  - Realtime (`M3`): `WS /ws/boards/:boardId` (`ws:connected`, `ping`/`pong`, `yjs:sync`, `yjs:update`, `ws:error`, `presence:state`, `presence:join`, `presence:cursor`, `presence:selection`, `presence:transform`, `presence:role`, `presence:leave`, `access:updated`, `access:revoked`)
+  - Realtime (`M3`): `WS /ws/boards/:boardId` (`ws:connected`, `ping`/`pong`, `yjs:sync`, `yjs:update`, `yjs:ack`, `ws:error`, `presence:state`, `presence:join`, `presence:cursor`, `presence:selection`, `presence:transform`, `presence:role`, `presence:leave`, `access:updated`, `access:revoked`)
 
 ## 2. Testing Tooling Rationale
 
@@ -35,8 +35,8 @@ Mirro is a **zero-build, low-memory ESM app** (target: 256 MB RAM) with 5 runtim
 - `tests/unit/business-logic.test.js` — `TC_BL_001`..`014`
 - `tests/unit/client-modules.test.js` — `TC_CLIENT_001`..`008`
 - `tests/unit/realtime-gateway.test.js` — `TC_WS_001`..`007`
-- `tests/unit/realtime-crdt.test.js` — `TC_CRDT_001`..`008`, `TC_SHARE_001`
-- `tests/unit/realtime-client.test.js` — `TC_CLIENT_RT_001`..`006`
+- `tests/unit/realtime-crdt.test.js` — `TC_CRDT_001`..`009`, `TC_SHARE_001`
+- `tests/unit/realtime-client.test.js` — `TC_CLIENT_RT_001`..`007`
 - `tests/unit/realtime-presence.test.js` — `TC_PRES_001`..`007`
 - `tests/integration/database.test.js` — `TC_DB_001`..`008`
 - `tests/api-rbac.test.js` — live HTTP + MySQL + 4-role eval RBAC suite (`npm run test:api`, also auto-run inside `npm test` when live server is ready)
@@ -95,6 +95,7 @@ Mirro is a **zero-build, low-memory ESM app** (target: 256 MB RAM) with 5 runtim
 | TC_CLIENT_006 | api.js | Positive | Injects Bearer & Content-Type headers | `node:vm` | Logged-in GET | Sends `Authorization: Bearer ...` | Verified | PASS | High |
 | TC_CLIENT_007 | api.js | Negative | Non-OK HTTP throws Error with `.status` | `node:vm` | `403 { error }` | Error status=403 & server message | Exact match | PASS | Medium |
 | TC_CLIENT_008 | api.js | Boundary | Non-JSON error body fallback | `node:vm` | `502` invalid JSON | Error status=502 & fallback text | `Request failed (502)` | PASS | Low |
+| TC_CLIENT_009 | client-modules.test.js | Functional | Offline inline editor close on Done or box switch | `node:vm` | Open editor -> switch selection -> Done toggle -> close btn | Editor closes cleanly, selection clears without stale selection | Verified | PASS | Medium |
 | TC_DB_001 | Database | Positive | All 11 tables in `sql/schema.sql` | File read | Regex table check | All 11 `CREATE TABLE IF NOT EXISTS` present | 11/11 present | PASS | High |
 | TC_DB_002 | Database | Functional | Zero `ALTER TABLE` in `sql/schema.sql` | File read | Regex check | `false` | `false` | PASS | Medium |
 | TC_DB_003 | Database | Functional | All M2 columns defined inline | File read | `boards` & `board_objects` cols | All 13 cols present | Verified | PASS | High |
@@ -118,6 +119,8 @@ Mirro is a **zero-build, low-memory ESM app** (target: 256 MB RAM) with 5 runtim
 | TC_CRDT_006 | realtime.rooms | Functional | REST mutations propagate into active Yjs rooms | Loopback WS + mock pool | `applyRestMutation` active & inactive | Inactive no-op; active broadcasts `originUserId:'rest'` | `received=1`, synced | PASS | High |
 | TC_CRDT_007 | realtime.gateway | Security/Functional | Live role upgrade/downgrade enforcement & revocation kick | Loopback WS + mock pool | Notify upgrade -> editor, downgrade -> viewer, remove | Editor writes succeed; downgraded writes blocked; removed closes `4003` | `closeCode=4003` | PASS | High |
 | TC_CRDT_008 | realtime.sync | Negative/Boundary | Sanitizer fallbacks, missing board seed & SQL rollback on flush error | Mock pool + `Y.Doc` | `raw = null`, fallback `raw.id`, missing board, non-YMap slot, empty & error flush | Safe defaults; skips non-YMap; re-queues dirty IDs & rolls back on SQL error | Exact match | PASS | High |
+| TC_CRDT_009 | realtime.rooms + sync + gateway | Stress/Concurrency | 12 concurrent editors & offline/reconnect merge convergence | Loopback WS + mock pool + 12 `Y.Doc`s | 12 simultaneous joins & creates, same-object field edits, 2 clients offline edits, reconnect & DB flush | Single DB seed (`1`), zero conflicts, all 12 `Y.Doc`s converge identically on 16 objects & flush cleanly | `all12Converged=true` | PASS | High |
+| TC_CRDT_010 | realtime.rooms | Functional | Realtime WebSocket creates, edits, deletes & meta updates record activity logs | Loopback WS + mock pool + `Y.Doc` | Create note, edit text, change background, delete note | `INSERT INTO activity_logs` captures `object.added`, `object.updated`, `board.background`, `object.deleted` | Exact match | PASS | High |
 | TC_SHARE_001 | share.service | Functional | Update active share link role & emit live access hooks | Mock pool + room handler | `updateShareLink` invalid/missing/valid; member invite/remove/upgrade | `400`/`404`/`200`; emits `[editor, null, editor]` | `events=3` | PASS | High |
 | TC_CLIENT_RT_001 | realtime-sync.js | Positive | Load `vendor/yjs.min.js` & apply `yjs:sync` | `node:vm` + FakeWS | Seeded server `Y.Doc` update | Applies title, bg, object; status `live:Live` | Exact match | PASS | High |
 | TC_CLIENT_RT_002 | realtime-sync.js | Functional | Local `Undo`/`Redo` isolates remote strokes | `node:vm` + FakeWS | Local `objA` + remote `obj_peer_B` | Undo removes only `objA`; redo restores `objA` | `obj_peer_B` untouched | PASS | High |
@@ -125,6 +128,7 @@ Mirro is a **zero-build, low-memory ESM app** (target: 256 MB RAM) with 5 runtim
 | TC_CLIENT_RT_004 | realtime-sync.js | Functional | Atomic `batchMutate` & single-step undo | `node:vm` + FakeWS | Update 2 objects in one batch | Both applied; 1 undo reverts both atomically | Verified | PASS | High |
 | TC_CLIENT_RT_005 | realtime-sync.js | Functional | Pre-sync seed clock safety & Undo/Redo WS delta sync | `node:vm` + FakeWS + server `Y.Doc` | Pre-sync seeded object -> sync -> edit/create/undo/redo/patch | No Yjs clock gap; server converges at every step | `undoRedoSynced=true` | PASS | High |
 | TC_CLIENT_RT_006 | realtime-sync.js | Functional | Live `access:updated`/`access:revoked` & stop reconnect | `node:vm` + FakeWS | `access:updated`, `access:revoked`, `close(4003)` | Forwards events; halts reconnect on `4003` | `activeAfter4003=false` | PASS | High |
+| TC_CLIENT_RT_007 | realtime-sync.js | Resilience/Offline | Browser `offline`/`online`, pong watchdog & unacked requeue | `node:vm` + FakeWS | DevTools `offline` + offline create + `online` + `yjs:ack` + silent pong timeout | Shows `Offline`, queues offline edit, flushes & acks on reconnect, requeues unacked edits on watchdog drop | `offlineQueued=true, ackCleared=true, watchdogRequeued=true` | PASS | High |
 | TC_PRES_001 | realtime.presence | Security/Boundary | Cursor clamping, tool allowlist & email omission | None | Extreme/NaN coords, bad tool, join/cursor/leave | Clamped `[-100000,100000]`, safe tool, no `email` | Exact match | PASS | High |
 | TC_PRES_002 | realtime.gateway | Functional | Relay `presence:state/join/cursor/leave` | Loopback WS + mock pool | Two collaborators connect, move cursor, leave | Join, cursor `(420,180)`, leave relayed; no emails | Verified | PASS | High |
 | TC_PRES_003 | presence.js | Functional/Boundary | Multi-tab avatar deduplication & stale cursor expiry | `node:vm` | 2 tabs for Ada + clock `+20s` + fresh cursor | `uniqueUsers=1`; cursor hides past `15s`, restores | Exact match | PASS | Medium |
@@ -137,16 +141,16 @@ Mirro is a **zero-build, low-memory ESM app** (target: 256 MB RAM) with 5 runtim
 ## 4. Final QA Report (Executed Results)
 
 - **Project Modules Analyzed:** 11 DB tables, 10 modular backend domains (`src/modules/`), REST routes + `WS /ws/boards/:boardId`, 5 HTML pages, `public/js/vendor/yjs.min.js`, 11 board canvas modules (`public/js/board/`) + core/component/page scripts
-- **Total Automated Checks Orchestrated by `npm test`:** **116** (`21` smoke + `78` unit/client/realtime + `8` DB/security + `9` live API/RBAC groups)
-- **Passed (executed offline):** **107** (`86/86` in `npm run test:coverage` + `21/21` in `node --test tests/unit.test.js`)
+- **Total Automated Checks Orchestrated by `npm test`:** **120** (`21` smoke + `82` unit/client/realtime + `8` DB/security + `9` live API/RBAC groups)
+- **Passed (executed offline):** **111** (`90/90` in `npm run test:coverage` + `21/21` in `node --test tests/unit.test.js`)
 - **Failed:** **0** in verified runs
 - **Skipped offline (environment):** **9** live API/RBAC subtests (`tests/api-rbac.test.js` requires a running MySQL instance with `ENABLE_EVAL_HOOKS=true` on the user's machine)
-- **Code Coverage (Node 22 `npm run test:coverage` — 86/86 PASS):**
+- **Code Coverage (Node 22 `npm run test:coverage` — 90/90 PASS):**
   - `src/constants/board.constants.js`: **100.00% line**, **100.00% branch**, **100.00% function**
   - `src/middleware/auth.middleware.js`: **100.00% line**, **100.00% branch**, **100.00% function**
   - `src/modules/realtime/realtime.auth.js`: **100.00% line**, **100.00% branch**, **100.00% function**
   - `src/modules/realtime/realtime.presence.js`: **100.00% line**, **98.11% branch**, **100.00% function**
-  - `src/modules/realtime/realtime.sync.js`: **100.00% line**, **98.86% branch**, **100.00% function**
+  - `src/modules/realtime/realtime.sync.js`: **100.00% line**, **98.88% branch**, **100.00% function**
   - `src/utils/board-geometry.js`: **100.00% line**, **97.12% branch**, **100.00% function**
   - `src/utils/crypto.js`: **100.00% line**, **91.30% branch**, **100.00% function**
   - `src/utils/format.js`: **100.00% line**, **100.00% branch**, **100.00% function**
@@ -168,6 +172,9 @@ Mirro is a **zero-build, low-memory ESM app** (target: 256 MB RAM) with 5 runtim
 12. **Fixed (M3 Medium) — Live permission sync & inline Share modal role controls (`realtime.gateway.js`, `share.*`, `share.js`, `share-access.css`, `init.js`, `TC_CRDT_007`, `TC_CLIENT_RT_006`, `TC_SHARE_001`):** Added `PATCH /api/boards/:boardId/share-links/:token`, live `access:updated`/`access:revoked`/`presence:role` WebSocket events, Share modal CSS alignment fixes, and inline role dropdowns for both existing members and active share links.
 13. **Added (M3 Enhancement) — Live remote object selection & inline editing badges (`realtime.presence.js`, `realtime.gateway.js`, `presence.js`, `renderer.js`, `editor.js`, `init.js`, `realtime-sync.js`, `TC_PRES_004`–`005`):** Broadcasts sanitized `presence:selection` (`selectedIds`, `editingId`) from editors/owners, strips viewer selection frames server-side, clears indicators on downgrade/leave, and renders color-coded selection/editing outlines with collaborator badges (`Name` / `Name · editing`) on Canvas 2D.
 14. **Fixed (M3 UX) — Real-time object drag/resize/rotate streaming before pointer release (`interactions.js`, `renderer.js`, `presence.js`, `realtime-sync.js`, `realtime.presence.js`, `realtime.gateway.js`, `TC_PRES_007`):** Streams throttled (`32ms`), RBAC-validated `presence:transform` geometry patches (`x, y, w, h, rotation`) during active drags so collaborators see objects move smoothly in real time before `pointerup` commits the atomic Yjs update + Undo step and clears the preview transform.
+15. **Fixed (M3 Resilience) — DevTools Offline & half-open socket edit loss (`realtime-sync.js`, `realtime.gateway.js`, `layout.css`, `TC_CLIENT_RT_007`):** Added `window` `offline`/`online` listeners + `navigator.onLine` guards (displaying the red `Offline` badge and queuing edits immediately), a `ping`/`pong` watchdog timeout, and `yjs:ack` tracking so unacknowledged edits automatically requeue and flush on reconnect.
+16. **Fixed (M3 UX) — Offline inline editor persistence on toolbar close (`public/board.html`, `public/js/board/init.js`, `public/js/board/editor.js`, `TC_CLIENT_009`):** Added close (`×`) button to floating selection toolbar, dynamic "Edit"/"Done" label toggle, and automatic cleanup when switching between boxes so open editors close cleanly without keeping stale selections.
+17. **Fixed (M3 Audit) — Real-time WebSocket mutations bypassed activity logs (`src/modules/realtime/realtime.rooms.js`, `TC_CRDT_010`):** Observed Yjs `objectsMap` and `metaMap` deep changes for `{ source: 'ws' }`, queued user mutations, and consolidated them into `logActivity()` calls (`object.added`, `object.updated`, `object.deleted`, `board.background`, `board.renamed`) during debounced room flushes so events appear in the Activity drawer.
 
 ### Recommendations
 1. Run `npm test` locally (and optionally with temporary `ENABLE_EVAL_HOOKS=true` + running MySQL server to include Set 4) to refresh `tests/reports/test-report.*` before starting M4 snapshots & version history.

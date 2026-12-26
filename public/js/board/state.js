@@ -55,6 +55,7 @@ const sendBackwardBtn = document.getElementById('sendBackwardBtn');
 const sendBackBtn = document.getElementById('sendBackBtn');
 const editSelectedBtn = document.getElementById('editSelectedBtn');
 const deleteSelectedBtn = document.getElementById('deleteSelectedBtn');
+const closeSelectionBtn = document.getElementById('closeSelectionBtn');
 const inlineEditor = document.getElementById('inlineEditor');
 const canvasHint = document.getElementById('canvasHint');
 const layersBtn = document.getElementById('layersBtn');

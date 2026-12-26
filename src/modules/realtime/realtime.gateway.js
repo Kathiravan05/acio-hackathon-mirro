@@ -316,6 +316,9 @@ export function attachRealtimeGateway(
             sendJson(ws, { type: 'ws:error', code: result.code, error: result.error });
             return;
           }
+          if (msg.clientSeq !== undefined && msg.clientSeq !== null) {
+            sendJson(ws, { type: 'yjs:ack', clientSeq: msg.clientSeq });
+          }
           broadcastToBoard(
             meta.boardId,
             {

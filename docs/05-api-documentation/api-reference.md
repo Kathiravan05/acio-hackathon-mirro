@@ -286,10 +286,11 @@ Complete REST and page-route specification derived directly from `src/app.js` an
     "serverTime": 1799999999999
   }
   ```
-- **Keepalive:** Client `{ "type": "ping" }` receives `{ "type": "pong", "ts": ... }`; server also issues 30s WebSocket ping/pong heartbeats.
+- **Keepalive & Offline Detection:** Browser sends `{ "type": "ping" }` every `10s` (with a `4s` `pong` timeout watchdog) plus `window` `offline`/`online` listeners; server answers `{ "type": "pong", "ts": ... }` and runs a `30s` WebSocket heartbeat.
 - **CRDT Sync Frames:**
   - Server → Client `yjs:sync`: `{ "type": "yjs:sync", "boardId": "b_...", "role": "editor", "state": "<base64 Yjs state>" }` sent immediately on join (or on `{ "type": "yjs:sync-request" }`).
-  - Client ↔ Server `yjs:update`: `{ "type": "yjs:update", "update": "<base64 Yjs delta>" }` — server verifies `role >= editor` (and `owner` for `meta.name`), applies CRDT merge, broadcasts delta to room peers, and schedules transactional MySQL flush (`180ms` debounce + immediate flush on room drain).
+  - Client ↔ Server `yjs:update`: `{ "type": "yjs:update", "update": "<base64 Yjs delta>", "clientSeq"?: 1 }` — server verifies `role >= editor` (and `owner` for `meta.name`), applies CRDT merge, emits `{ "type": "yjs:ack", "clientSeq": 1 }` if `clientSeq` is present, broadcasts delta to room peers, and schedules transactional MySQL flush (`180ms` debounce + immediate flush on room drain).
+  - Server → Client `yjs:ack`: `{ "type": "yjs:ack", "clientSeq": 1 }` — confirms commit so the client can safely clear its in-flight buffer (any unacknowledged updates are re-queued automatically on reconnect).
   - Server → Client `ws:error`: `{ "type": "ws:error", "code": "FORBIDDEN" | "INVALID_UPDATE" | "SYNC_ERROR", "error": "..." }`.
 - **Presence Frames (ephemeral, in-memory only — never includes emails or tokens):**
   - Server → Client `presence:state`: `{ "type": "presence:state", "boardId": "b_...", "selfConnectionId": "ws_...", "users": [{ "connectionId": "ws_...", "userId": "u_...", "name": "Ava", "color": "#2563EB", "role": "editor", "tool": "select", "cursor": { "x": 120, "y": 80 } | null, "selectedIds": ["obj_1"], "editingId": "obj_1" | null, "transforms": [], "lastActive": 1799999999999 }] }` sent immediately after `ws:connected`.

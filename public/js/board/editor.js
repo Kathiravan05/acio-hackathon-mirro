@@ -30,6 +30,9 @@ function positionInlineEditor() {
 
 function openInlineEditor(obj) {
   if (!canEdit || !obj || obj.type === 'connector') return;
+  if (editingId && editingId !== obj.id) {
+    closeInlineEditor(true);
+  }
   editingId = obj.id;
   inlineEditor.value = obj.text || '';
   inlineEditor.dataset.original = obj.text || '';
@@ -37,6 +40,7 @@ function openInlineEditor(obj) {
   positionInlineEditor();
   inlineEditor.focus();
   inlineEditor.select();
+  if (typeof updateSelectionUI === 'function') updateSelectionUI();
   if (typeof emitPresenceSelection === 'function') emitPresenceSelection();
   scheduleRender();
 }
@@ -52,6 +56,7 @@ async function closeInlineEditor(save = true) {
   }
   editingId = null;
   inlineEditor.hidden = true;
+  if (typeof updateSelectionUI === 'function') updateSelectionUI();
   if (typeof emitPresenceSelection === 'function') emitPresenceSelection();
   scheduleRender();
 

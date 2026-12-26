@@ -196,9 +196,11 @@ describe('Yjs CRDT Board Rooms & MySQL Persistence Bridge', () => {
       Y.applyUpdate(docA, new Uint8Array(Buffer.from(cA.initialSync.state, 'base64')));
       Y.applyUpdate(docB, new Uint8Array(Buffer.from(cB.initialSync.state, 'base64')));
 
+      const ackSeqs = [];
       cA.ws.on('message', (raw) => {
         const msg = JSON.parse(String(raw));
         if (msg.type === 'yjs:update') Y.applyUpdate(docA, new Uint8Array(Buffer.from(msg.update, 'base64')), 'remote');
+        if (msg.type === 'yjs:ack') ackSeqs.push(msg.clientSeq);
       });
       cB.ws.on('message', (raw) => {
         const msg = JSON.parse(String(raw));
@@ -213,7 +215,7 @@ describe('Yjs CRDT Board Rooms & MySQL Persistence Bridge', () => {
         docA.getMap('objects').set('obj_shared', m);
         writeObjectToYMap(m, sanitizeCrdtObject('b_merge_1', 'obj_shared', { type: 'sticky', x: 50, y: 60, text: 'Initial', color: '#FEF08A' }));
       });
-      cA.ws.send(JSON.stringify({ type: 'yjs:update', update: Buffer.from(deltaA).toString('base64') }));
+      cA.ws.send(JSON.stringify({ type: 'yjs:update', update: Buffer.from(deltaA).toString('base64'), clientSeq: 77 }));
       await new Promise((r) => setTimeout(r, 40));
 
       // Now concurrently: A moves (x, y) while B changes color
@@ -238,6 +240,7 @@ describe('Yjs CRDT Board Rooms & MySQL Persistence Bridge', () => {
       assert.deepEqual(snapA, snapB);
       assert.equal(snapA.x, 320);
       assert.equal(snapA.color, '#BBF7D0');
+      assert.ok(ackSeqs.includes(77));
 
       cA.ws.close();
       cB.ws.close();
@@ -665,5 +668,383 @@ describe('Yjs CRDT Board Rooms & MySQL Persistence Bridge', () => {
     tmpDoc.destroy();
     seedDoc.destroy();
     reportCase('TC_CRDT_008', 'realtime.sync', 'Fallback sanitization, meta.name flush & rollback requeue', 'metaNameFlushed=true, rollbackRequeued=true');
+  });
+
+  test('TC_CRDT_009 | 12 concurrent editors and offline/reconnect edits merge cleanly without conflicts', async () => {
+    let boardSeedCount = 0;
+    const flushedObjectIds = new Set();
+    mockPoolController.onQuery(async (sql, params) => {
+      if (sql.includes('FROM boards WHERE id')) {
+        boardSeedCount += 1;
+        return [[{ name: 'Stress 12 Board', bgColor: '#F8FAFC' }]];
+      }
+      if (sql.includes('FROM board_objects')) return [[]];
+      if (sql.includes('INSERT INTO board_objects')) {
+        flushedObjectIds.add(params[0]);
+      }
+      return [{ affectedRows: 1 }];
+    });
+    mockPoolController.onExecute(async (sql, params) => {
+      if (sql.includes('FROM sessions')) {
+        const idx = String(params[0]);
+        return [[{
+          id: `u_stress_${idx.slice(0, 8)}`,
+          name: `Editor ${idx.slice(0, 4)}`,
+          email: `${idx.slice(0, 8)}@mirro.app`,
+          color: '#2563EB',
+          expires_at: Date.now() + 60000,
+        }]];
+      }
+      if (sql.includes('FROM board_members')) return [[{ role: 'editor' }]];
+      return [[]];
+    });
+
+    const EDITOR_COUNT = 12;
+    const srv = await startCrdtServer({ flushDebounceMs: 30 });
+    const docs = Array.from({ length: EDITOR_COUNT }, () => new Y.Doc());
+    const conns = [];
+
+    function snapshotObjects(doc) {
+      const out = {};
+      const map = doc.getMap('objects');
+      for (const id of [...map.keys()].sort()) {
+        const entry = map.get(id);
+        out[id] = entry instanceof Y.Map ? entry.toJSON() : entry;
+      }
+      return out;
+    }
+
+    function wireClientUpdates(ws, doc) {
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === 'yjs:update' && msg.update) {
+          Y.applyUpdate(doc, new Uint8Array(Buffer.from(msg.update, 'base64')), 'remote');
+        }
+      });
+    }
+
+    function sendLocalUpdate(ws, doc, mutator) {
+      let delta = null;
+      const capture = (u) => { delta = u; };
+      doc.on('update', capture);
+      try {
+        doc.transact(mutator);
+      } finally {
+        doc.off('update', capture);
+      }
+      if (delta) {
+        ws.send(JSON.stringify({ type: 'yjs:update', update: Buffer.from(delta).toString('base64') }));
+      }
+    }
+
+    try {
+      // 1. All 12 editors connect at the exact same time -> single shared DB seed
+      const connected = await Promise.all(
+        Array.from({ length: EDITOR_COUNT }, (_, i) => connectClientAndSync(`${srv.baseWsUrl}/ws/boards/b_stress_12?token=tok_s_${i}`)),
+      );
+      for (let i = 0; i < EDITOR_COUNT; i += 1) {
+        conns.push(connected[i]);
+        Y.applyUpdate(docs[i], new Uint8Array(Buffer.from(connected[i].initialSync.state, 'base64')), 'remote');
+        wireClientUpdates(connected[i].ws, docs[i]);
+      }
+      assert.equal(boardSeedCount, 1);
+      assert.equal(srv.gateway.getRoomStats().boards.b_stress_12, 12);
+
+      // 2. Editor 0 creates a shared sticky note synced to all 12 editors
+      sendLocalUpdate(conns[0].ws, docs[0], () => {
+        const m = new Y.Map();
+        docs[0].getMap('objects').set('obj_shared', m);
+        writeObjectToYMap(m, sanitizeCrdtObject('b_stress_12', 'obj_shared', {
+          type: 'sticky',
+          x: 100,
+          y: 100,
+          w: 220,
+          h: 180,
+          text: 'Shared',
+          color: '#FEF08A',
+        }));
+      });
+      await new Promise((r) => setTimeout(r, 60));
+
+      // 3. All 12 editors emit updates simultaneously:
+      //    - Editors 0..11 each create their own distinct object
+      //    - Editor 1 updates obj_shared.color while Editor 2 updates obj_shared.x concurrently
+      for (let i = 0; i < EDITOR_COUNT; i += 1) {
+        sendLocalUpdate(conns[i].ws, docs[i], () => {
+          const id = `obj_e_${i}`;
+          const m = new Y.Map();
+          docs[i].getMap('objects').set(id, m);
+          writeObjectToYMap(m, sanitizeCrdtObject('b_stress_12', id, {
+            type: 'rect',
+            x: 50 + i * 30,
+            y: 200,
+            w: 140,
+            h: 90,
+            text: `Note ${i}`,
+          }));
+          if (i === 1) docs[i].getMap('objects').get('obj_shared').set('color', '#BBF7D0');
+          if (i === 2) docs[i].getMap('objects').get('obj_shared').set('x', 480);
+        });
+      }
+      await new Promise((r) => setTimeout(r, 100));
+
+      const expectedAfterWave1 = snapshotObjects(docs[0]);
+      assert.equal(Object.keys(expectedAfterWave1).length, 13);
+      assert.equal(expectedAfterWave1.obj_shared.color, '#BBF7D0');
+      assert.equal(expectedAfterWave1.obj_shared.x, 480);
+      for (let i = 1; i < EDITOR_COUNT; i += 1) {
+        assert.deepEqual(snapshotObjects(docs[i]), expectedAfterWave1);
+      }
+
+      // 4. Editors 10 & 11 disconnect, make offline edits while Editors 0..9 continue editing online, then reconnect & merge
+      const sv10 = Y.encodeStateVector(docs[10]);
+      const sv11 = Y.encodeStateVector(docs[11]);
+      await Promise.all([
+        new Promise((r) => { conns[10].ws.once('close', r); conns[10].ws.close(); }),
+        new Promise((r) => { conns[11].ws.once('close', r); conns[11].ws.close(); }),
+      ]);
+
+      // Online edit while 10 & 11 are offline
+      sendLocalUpdate(conns[3].ws, docs[3], () => {
+        const m = new Y.Map();
+        docs[3].getMap('objects').set('obj_while_offline', m);
+        writeObjectToYMap(m, sanitizeCrdtObject('b_stress_12', 'obj_while_offline', {
+          type: 'sticky',
+          x: 600,
+          y: 120,
+          text: 'Created While Peers Offline',
+        }));
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      // Offline edits queued on 10 & 11
+      docs[10].transact(() => {
+        const m = new Y.Map();
+        docs[10].getMap('objects').set('obj_offline_10', m);
+        writeObjectToYMap(m, sanitizeCrdtObject('b_stress_12', 'obj_offline_10', {
+          type: 'ellipse',
+          x: 320,
+          y: 420,
+          text: 'Offline 10',
+        }));
+      });
+      docs[11].transact(() => {
+        docs[11].getMap('objects').get('obj_shared').set('y', 340);
+        const m = new Y.Map();
+        docs[11].getMap('objects').set('obj_offline_11', m);
+        writeObjectToYMap(m, sanitizeCrdtObject('b_stress_12', 'obj_offline_11', {
+          type: 'sticky',
+          x: 520,
+          y: 420,
+          text: 'Offline 11',
+        }));
+      });
+      const offlineDelta10 = Y.encodeStateAsUpdate(docs[10], sv10);
+      const offlineDelta11 = Y.encodeStateAsUpdate(docs[11], sv11);
+
+      // Reconnect 10 & 11 -> receive missed server sync + flush buffered offline deltas
+      const [re10, re11] = await Promise.all([
+        connectClientAndSync(`${srv.baseWsUrl}/ws/boards/b_stress_12?token=tok_s_10`),
+        connectClientAndSync(`${srv.baseWsUrl}/ws/boards/b_stress_12?token=tok_s_11`),
+      ]);
+      conns[10] = re10;
+      conns[11] = re11;
+      Y.applyUpdate(docs[10], new Uint8Array(Buffer.from(re10.initialSync.state, 'base64')), 'remote');
+      Y.applyUpdate(docs[11], new Uint8Array(Buffer.from(re11.initialSync.state, 'base64')), 'remote');
+      wireClientUpdates(re10.ws, docs[10]);
+      wireClientUpdates(re11.ws, docs[11]);
+
+      re10.ws.send(JSON.stringify({ type: 'yjs:update', update: Buffer.from(offlineDelta10).toString('base64') }));
+      re11.ws.send(JSON.stringify({ type: 'yjs:update', update: Buffer.from(offlineDelta11).toString('base64') }));
+      await new Promise((r) => setTimeout(r, 100));
+
+      // All 12 editors and server must converge identically with all 16 objects & merged fields
+      const finalSnap = snapshotObjects(docs[0]);
+      assert.equal(Object.keys(finalSnap).length, 16);
+      assert.equal(finalSnap.obj_shared.x, 480);
+      assert.equal(finalSnap.obj_shared.y, 340);
+      assert.equal(finalSnap.obj_shared.color, '#BBF7D0');
+      assert.equal(finalSnap.obj_while_offline.text, 'Created While Peers Offline');
+      assert.equal(finalSnap.obj_offline_10.text, 'Offline 10');
+      assert.equal(finalSnap.obj_offline_11.text, 'Offline 11');
+      for (let i = 1; i < EDITOR_COUNT; i += 1) {
+        assert.deepEqual(snapshotObjects(docs[i]), finalSnap);
+      }
+
+      const flushRes = await srv.roomManager.flushRoom('b_stress_12');
+      assert.ok(flushRes.upserted >= 1 || flushedObjectIds.size === 16);
+
+      for (const c of conns) {
+        if (c.ws.readyState <= 1) c.ws.close();
+      }
+      reportCase(
+        'TC_CRDT_009',
+        'realtime.rooms + gateway',
+        '12 concurrent editors & offline/reconnect edits converge with zero conflicts',
+        `editors=${EDITOR_COUNT}, convergedObjects=${Object.keys(finalSnap).length}, seeds=${boardSeedCount}`,
+      );
+    } finally {
+      for (const d of docs) d.destroy();
+      await srv.stop();
+    }
+  });
+
+  test('TC_CRDT_010 | Realtime WebSocket creates, edits, deletes, and background updates record activity logs', async () => {
+    const loggedActions = [];
+    mockPoolController.onQuery(async (sql, params) => {
+      if (sql.includes('FROM boards')) return [[{ name: 'Live Collab Board', bgColor: '#F8FAFC' }]];
+      if (sql.includes('FROM board_objects')) return [[]];
+      if (sql.includes('INSERT INTO activity_logs')) {
+        loggedActions.push({
+          boardId: params[1],
+          userId: params[2],
+          action: params[3],
+          details: params[4],
+        });
+        return [{ affectedRows: 1 }];
+      }
+      return [{ affectedRows: 1 }];
+    });
+
+    const mgr = createRoomManager({ flushDebounceMs: 20, idleEvictMs: 5000 });
+    await mgr.acquireRoom('b_log_1');
+
+    const localDoc = new Y.Doc();
+    Y.applyUpdate(localDoc, new Uint8Array(Buffer.from(mgr.getEncodedSyncState('b_log_1'), 'base64')));
+
+    // 1. Editor creates a sticky note
+    let u1 = null;
+    localDoc.once('update', (u) => { u1 = u; });
+    localDoc.transact(() => {
+      const m = new Y.Map();
+      localDoc.getMap('objects').set('obj_note_1', m);
+      writeObjectToYMap(m, sanitizeCrdtObject('b_log_1', 'obj_note_1', {
+        type: 'sticky',
+        x: 100,
+        y: 100,
+        text: 'Initial Note',
+      }));
+    });
+    await mgr.applyClientUpdate('b_log_1', Buffer.from(u1).toString('base64'), { userId: 'u_alice', role: 'editor' });
+    await mgr.flushRoom('b_log_1');
+
+    assert.ok(loggedActions.some((a) => a.action === 'object.added' && a.userId === 'u_alice' && a.details.includes('Initial Note')));
+
+    // 2. Editor edits text and moves note, and updates background color
+    let u2 = null;
+    localDoc.once('update', (u) => { u2 = u; });
+    localDoc.transact(() => {
+      localDoc.getMap('objects').get('obj_note_1').set('text', 'Updated Live Text');
+      localDoc.getMap('objects').get('obj_note_1').set('x', 250);
+      localDoc.getMap('meta').set('bgColor', '#ECFDF5');
+    });
+    await mgr.applyClientUpdate('b_log_1', Buffer.from(u2).toString('base64'), { userId: 'u_alice', role: 'editor' });
+    await mgr.flushRoom('b_log_1');
+
+    assert.ok(loggedActions.some((a) => a.action === 'object.updated' && a.userId === 'u_alice' && a.details.includes('Updated Live Text')));
+    assert.ok(loggedActions.some((a) => a.action === 'board.background' && a.userId === 'u_alice' && a.details.includes('#ECFDF5')));
+
+    // 3. Editor deletes note
+    let u3 = null;
+    localDoc.once('update', (u) => { u3 = u; });
+    localDoc.transact(() => {
+      localDoc.getMap('objects').delete('obj_note_1');
+    });
+    await mgr.applyClientUpdate('b_log_1', Buffer.from(u3).toString('base64'), { userId: 'u_alice', role: 'editor' });
+    await mgr.flushRoom('b_log_1');
+
+    assert.ok(loggedActions.some((a) => a.action === 'object.deleted' && a.userId === 'u_alice'));
+
+    localDoc.destroy();
+    await mgr.shutdown();
+    reportCase(
+      'TC_CRDT_010',
+      'realtime.rooms',
+      'Realtime WebSocket creates, edits, deletes, and background updates record activity logs',
+      `logged=${loggedActions.length}`,
+    );
+  });
+
+  test('TC_CRDT_011 | Duplicate rename guard, replacement field diffing, and pre-eviction flush preserve state and logs', async () => {
+    const loggedActions = [];
+    let failNextInsert = true;
+    mockPoolController.onQuery(async (sql, params) => {
+      if (sql.includes('FROM boards')) return [[{ name: 'Guard Board', bgColor: '#F8FAFC' }]];
+      if (sql.includes('FROM board_objects')) return [[]];
+      if (sql.includes('INSERT INTO board_objects')) {
+        if (failNextInsert) {
+          failNextInsert = false;
+          throw new Error('Transient DB blip');
+        }
+        return [{ affectedRows: 1 }];
+      }
+      if (sql.includes('INSERT INTO activity_logs')) {
+        loggedActions.push({ action: params[3], details: params[4] });
+        return [{ affectedRows: 1 }];
+      }
+      return [{ affectedRows: 1 }];
+    });
+
+    const mgr = createRoomManager({ flushDebounceMs: 500, idleEvictMs: 40 });
+    await mgr.acquireRoom('b_guard_1');
+
+    const localDoc = new Y.Doc();
+    Y.applyUpdate(localDoc, new Uint8Array(Buffer.from(mgr.getEncodedSyncState('b_guard_1'), 'base64')));
+
+    // 1. Owner submits unchanged board name -> no duplicate board.renamed log
+    let uSameName = null;
+    localDoc.once('update', (u) => { uSameName = u; });
+    localDoc.transact(() => {
+      localDoc.getMap('meta').set('name', 'Guard Board');
+    });
+    const sameRes = await mgr.applyClientUpdate('b_guard_1', Buffer.from(uSameName).toString('base64'), { userId: 'u_owner', role: 'owner' });
+    assert.equal(sameRes.revertedName, false);
+    await mgr.flushRoom('b_guard_1');
+    assert.equal(loggedActions.filter((l) => l.action === 'board.renamed').length, 0);
+
+    // 2. Create note, replace top-level Y.Map entry to change text, verify field diff log
+    let uCreate = null;
+    localDoc.once('update', (u) => { uCreate = u; });
+    localDoc.transact(() => {
+      const m = new Y.Map();
+      localDoc.getMap('objects').set('obj_rep', m);
+      writeObjectToYMap(m, sanitizeCrdtObject('b_guard_1', 'obj_rep', { type: 'sticky', x: 10, y: 10, text: 'Before' }));
+    });
+    // Temporarily disable transient error for initial create
+    failNextInsert = false;
+    await mgr.applyClientUpdate('b_guard_1', Buffer.from(uCreate).toString('base64'), { userId: 'u_owner', role: 'owner' });
+    await mgr.flushRoom('b_guard_1');
+
+    let uReplace = null;
+    localDoc.once('update', (u) => { uReplace = u; });
+    localDoc.transact(() => {
+      const m = new Y.Map();
+      localDoc.getMap('objects').set('obj_rep', m);
+      writeObjectToYMap(m, sanitizeCrdtObject('b_guard_1', 'obj_rep', { type: 'sticky', x: 10, y: 10, text: 'After' }));
+    });
+    await mgr.applyClientUpdate('b_guard_1', Buffer.from(uReplace).toString('base64'), { userId: 'u_owner', role: 'owner' });
+    await mgr.flushRoom('b_guard_1');
+    assert.ok(loggedActions.some((l) => l.action === 'object.updated' && l.details === 'Updated sticky note' && !l.details.includes('obj_rep')));
+
+    // 3. Re-arm transient error, disconnect last socket so initial flush fails, then verify eviction retries & flushes before deleting room
+    const fakeWs = { id: 'ws_1' };
+    await mgr.addSocketToRoom('b_guard_1', fakeWs);
+    let uFinal = null;
+    localDoc.once('update', (u) => { uFinal = u; });
+    localDoc.transact(() => {
+      localDoc.getMap('objects').get('obj_rep').set('text', 'Retry Saved');
+    });
+    failNextInsert = true;
+    await mgr.applyClientUpdate('b_guard_1', Buffer.from(uFinal).toString('base64'), { userId: 'u_owner', role: 'owner' });
+    await mgr.releaseRoomSocket('b_guard_1', fakeWs);
+
+    // Room must wait for retry flush and only evict after saving successfully
+    await new Promise((r) => setTimeout(r, 90));
+    assert.equal(mgr.getRoomStats().roomCount, 0);
+    assert.ok(loggedActions.some((l) => l.action === 'object.updated' && l.details.includes('Retry Saved')));
+
+    localDoc.destroy();
+    await mgr.shutdown();
+    reportCase('TC_CRDT_011', 'realtime.rooms', 'Duplicate rename guard, replacement field diff & pre-eviction flush retry', `logs=${loggedActions.length}`);
   });
 });

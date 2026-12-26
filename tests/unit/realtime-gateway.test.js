@@ -286,4 +286,98 @@ describe('Real-Time WebSocket Gateway & Auth Handshake Checks', () => {
     assert.equal(badRole.status, 403);
     reportCase('TC_WS_007', 'realtime.auth', 'Malformed URI decode, unknown session & invalid role branch guards', 'malformedUri=null, unknownSess=401, badRole=403');
   });
+
+  test('TC_WS_008 | WebSocket gateway rejects connections past maxClientsPerBoard with HTTP 503', async () => {
+    mockPoolController.onExecute(async (sql) => {
+      if (sql.includes('FROM sessions')) {
+        return [[{ id: 'u_cap', name: 'Cap', email: 'cap@mirro.app', color: '#2563EB', expires_at: Date.now() + 60000 }]];
+      }
+      if (sql.includes('FROM board_members')) return [[{ role: 'editor' }]];
+      return [[]];
+    });
+
+    const srv = await startTestServer({ maxClientsPerBoard: 2 });
+    try {
+      const c1 = await connectWsAndReadWelcome(`${srv.baseWsUrl}/ws/boards/b_cap_1?token=tok_c1`);
+      const c2 = await connectWsAndReadWelcome(`${srv.baseWsUrl}/ws/boards/b_cap_1?token=tok_c2`);
+      const rejected = await connectWsExpectUpgradeReject(`${srv.baseWsUrl}/ws/boards/b_cap_1?token=tok_c3`);
+
+      assert.equal(rejected.statusCode, 503);
+      assert.match(rejected.body, /at capacity/i);
+      c1.ws.close();
+      c2.ws.close();
+      reportCase('TC_WS_008', 'realtime.gateway', 'Enforce maxClientsPerBoard with HTTP 503', `thirdClient=${rejected.statusCode}`);
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test('TC_WS_009 | WebSocket gateway rejects binary/type-less frames with ws:error and answers yjs:sync-request', async () => {
+    mockPoolController.onExecute(async (sql) => {
+      if (sql.includes('FROM sessions')) {
+        return [[{ id: 'u_sync', name: 'Sync', email: 's@mirro.app', color: '#16A34A', expires_at: Date.now() + 60000 }]];
+      }
+      if (sql.includes('FROM board_members')) return [[{ role: 'editor' }]];
+      return [[]];
+    });
+
+    const srv = await startTestServer();
+    try {
+      const { ws } = await connectWsAndReadWelcome(`${srv.baseWsUrl}/ws/boards/b_frames_1?token=tok_s`);
+      const messages = [];
+      ws.on('message', (data) => {
+        messages.push(JSON.parse(String(data)));
+      });
+
+      ws.send(Buffer.from([0x01, 0x02, 0x03]), { binary: true });
+      ws.send(JSON.stringify({ hello: 'no-type' }));
+      ws.send(JSON.stringify({ type: 'yjs:sync-request' }));
+      await new Promise((r) => setTimeout(r, 50));
+
+      const errors = messages.filter((m) => m.type === 'ws:error');
+      const syncs = messages.filter((m) => m.type === 'yjs:sync');
+      assert.ok(errors.some((e) => /Binary frames/i.test(e.error)));
+      assert.ok(errors.some((e) => /Message type is required/i.test(e.error)));
+      assert.ok(syncs.length >= 1 && typeof syncs[0].state === 'string');
+      ws.close();
+      reportCase('TC_WS_009', 'realtime.gateway', 'Binary frame error, missing type error & yjs:sync-request', `errors=${errors.length}, syncs=${syncs.length}`);
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test('TC_WS_010 | Revoking board access closes ALL open tabs for that user with code 4003 without affecting peers', async () => {
+    mockPoolController.onExecute(async (sql, params) => {
+      if (sql.includes('FROM sessions')) {
+        if (params[0] === hashToken('tok_target')) {
+          return [[{ id: 'u_target', name: 'Target', email: 't@mirro.app', color: '#DC2626', expires_at: Date.now() + 60000 }]];
+        }
+        return [[{ id: 'u_keep', name: 'Keeper', email: 'k@mirro.app', color: '#2563EB', expires_at: Date.now() + 60000 }]];
+      }
+      if (sql.includes('FROM board_members')) return [[{ role: 'editor' }]];
+      return [[]];
+    });
+
+    const srv = await startTestServer();
+    try {
+      const tab1 = await connectWsAndReadWelcome(`${srv.baseWsUrl}/ws/boards/b_revoke_all?token=tok_target`);
+      const tab2 = await connectWsAndReadWelcome(`${srv.baseWsUrl}/ws/boards/b_revoke_all?token=tok_target`);
+      const peer = await connectWsAndReadWelcome(`${srv.baseWsUrl}/ws/boards/b_revoke_all?token=tok_keep`);
+
+      const closed1 = new Promise((r) => tab1.ws.once('close', (code) => r(code)));
+      const closed2 = new Promise((r) => tab2.ws.once('close', (code) => r(code)));
+      const count = srv.gateway.roomManager.notifyAccessChange('b_revoke_all', 'u_target', null);
+      const [code1, code2] = await Promise.all([closed1, closed2]);
+
+      assert.equal(count, 2);
+      assert.equal(code1, 4003);
+      assert.equal(code2, 4003);
+      assert.equal(peer.ws.readyState, WebSocket.OPEN);
+      peer.ws.close();
+      reportCase('TC_WS_010', 'realtime.gateway', 'Multi-tab access revocation closes all target tabs (4003) & preserves peer', `revokedTabs=${count}, codes=${code1}/${code2}`);
+    } finally {
+      await srv.stop();
+    }
+  });
 });
+
