@@ -5,33 +5,34 @@ Shows validation, transactional SQL updates/deletes, activity logging, and clien
 ```mermaid
 sequenceDiagram
   autonumber
-  participant Canvas as Canvas<br/>(interactions.js)
-  participant Undo as UndoManager<br/>(core/undo.js)
-  participant API as Express<br/>+ AuthMW
-  participant Svc as object.service.js
-  participant DB as MySQL Tx
+  actor User as User / Canvas
+  participant Undo as Undo List
+  participant Server as Server API
+  participant DB as MySQL
 
-  Canvas->>API: POST /boards/:id/objects/batch
-  API->>API: requireAuth + requireBoardRole('editor')
-  API->>Svc: batchMutateBoardObjects()
-  Svc->>Svc: validateBatchPayload() (max 500)
-  alt Validation fails
-    Svc-->>API: 400 Bad Request
-    API-->>Canvas: JSON error (no DB call)
-  else Valid batch
-    Svc->>DB: beginTransaction()
-    loop Each update item
-      Svc->>DB: SELECT + UPDATE board_objects
-    end
-    opt deleteIds non-empty
-      Svc->>DB: DELETE FROM board_objects
-    end
-    Svc->>DB: UPDATE boards.updated_at + COMMIT
-    Svc->>DB: logActivity() (best-effort)
-    Svc-->>API: 200 ok, updated, deleted
-    API-->>Canvas: Apply response + inverse Undo
-    Canvas->>Undo: push undo and redo handlers
+  User->>Server: Save change(s) (1 action or grouped batch)
+  Server->>Server: Check login, role & valid data
+  alt Invalid request
+    Server-->>User: Error (nothing changed)
+  else Valid
+    Server->>DB: Save all changes together (Transaction)
+    DB-->>Server: Saved
+    Server-->>User: Success (200 OK)
+    User->>Undo: Add 1 step to Undo list
   end
+
+  User->>Undo: Press Undo (Ctrl+Z) / Redo (Ctrl+Y)
+  Undo-->>User: Revert or restore last 1 step
+  User->>Server: Send reverted change(s)
+  Server->>DB: Update board in MySQL
+  DB-->>Server: Saved
+  Server-->>User: Confirmed (live synced to peers)
 ```
+
+### How Undo & Redo Works
+- Every change you make (add, move, edit text, change color, delete) is saved as one step in your **Undo list**.
+- **Undo (`Ctrl+Z`)** steps back **one action at a time** — and only undoes **your** actions, never a teammate's.
+- **Redo (`Ctrl+Y` / `Ctrl+Shift+Z`)** brings back the action you just undid (cleared if you make a new change after undoing).
+- Moving or changing multiple selected items **together** counts as **one** action, so one Undo reverts them all together.
 
 [← Back to System Design](../system-design.md)

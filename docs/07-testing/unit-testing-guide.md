@@ -11,7 +11,7 @@ A practical, step-by-step guide to configuring, running, reading coverage report
 | **Node.js Version** | `20+` (`22.24.0` used for development & `--experimental-test-coverage`) |
 | **npm Version** | `10+` |
 | **Testing Framework** | **Node.js built-in test runner (`node:test`)** + **`node:assert/strict`** (no Jest or extra packages needed) |
-| **Test Dependencies** | Zero extra `devDependencies`; runs directly with standard Node 22 + project `npm install` (`dotenv`, `express`, `mysql2`) |
+| **Test Dependencies** | Zero extra `devDependencies`; runs directly with standard Node 22 + project `npm install` (`dotenv`, `express`, `mysql2`, `ws`, `yjs`) |
 | **Environment Variables for Unit Tests** | **None required.** Unit tests mock MySQL via `tests/setup/test-setup.js` and run completely offline. |
 | **Environment Variables for Live API Tests (`test:api`)** | `.env` with valid `DB_*` credentials and `ENABLE_EVAL_HOOKS=true` |
 
@@ -30,10 +30,14 @@ tests/
 ├── setup/
 │   └── test-setup.js              # Registers pool mock hook + creates mock Express req/res & node:vm browser loader
 ├── unit/
-│   ├── auth.test.js               # TC_AUTH_001..014 (scrypt, SHA-256 tokens, RBAC, requireAuth, requireBoardRole)
+│   ├── auth.test.js               # TC_AUTH_001..015 (scrypt, SHA-256 tokens, RBAC, requireAuth, requireBoardRole)
 │   ├── validation.test.js         # TC_VAL_001..012 (allowlists, bounds clamping, rotation, XSS color guard, JSON)
-│   ├── business-logic.test.js     # TC_BL_001..013 (IDs, bounds, layer ordering, mirror geometry, hidden objects)
-│   └── client-modules.test.js     # TC_CLIENT_001..008 (public/js/core/undo.js + public/js/core/api.js)
+│   ├── business-logic.test.js     # TC_BL_001..014 (IDs, bounds, layer ordering, mirror geometry, hidden objects)
+│   ├── client-modules.test.js     # TC_CLIENT_001..008 (public/js/core/undo.js + public/js/core/api.js)
+│   ├── realtime-gateway.test.js   # TC_WS_001..007 (WS path/token auth, 401/403/404, keepalive, cleanup)
+│   ├── realtime-crdt.test.js      # TC_CRDT_001..008 + TC_SHARE_001 (sanitizer, room, merge, RBAC, DB flush, share links)
+│   ├── realtime-client.test.js    # TC_CLIENT_RT_001..006 (yjs.min.js sync, clock/undo, offline queue, batch, live access)
+│   └── realtime-presence.test.js  # TC_PRES_001..007 (presence sanitizer, WS cursor/selection/drag relay, badges, expiry)
 ├── integration/
 │   └── database.test.js           # TC_DB_001..008 (schema.sql tables/FKs/seeds, pool config, eval gate, SQLi audit)
 ├── reports/
@@ -65,6 +69,10 @@ node --test tests/unit/auth.test.js
 node --test tests/unit/validation.test.js
 node --test tests/unit/business-logic.test.js
 node --test tests/unit/client-modules.test.js
+node --test tests/unit/realtime-gateway.test.js
+node --test tests/unit/realtime-crdt.test.js
+node --test tests/unit/realtime-client.test.js
+node --test tests/unit/realtime-presence.test.js
 node --test tests/integration/database.test.js
 ```
 
@@ -87,10 +95,10 @@ node --test tests/integration/database.test.js
   01. [PASS] (Check 01) Board roles follow owner > editor > commenter > viewer permissions
   ...
 --- Core Backend Code Coverage ---
-  Lines: 100.00% | Branches: 93.77% | Functions: 100.00%
+  Lines: 100.00% | Branches: 97.96% | Functions: 100.00%
 
 === Final Result ===
-Total: 85 | Passed: 76 | Failed: 0 | Skipped: 9
+Total: 116 | Passed: 107 | Failed: 0 | Skipped: 9
 Saved readable HTML report : tests/reports/test-report.html
 Saved Markdown report      : tests/reports/test-report.md
 ```
@@ -112,19 +120,22 @@ Saved Markdown report      : tests/reports/test-report.md
 
 ## 5. Code Coverage Report
 
-Running `npm test` automatically captures Node's native `--experimental-test-coverage` metrics across core backend modules (`board.constants.js`, `auth.middleware.js`, `crypto.js`, `validation.js`, `board-geometry.js`, `format.js`), prints **Lines**, **Branches**, and **Functions** percentages in the terminal, and includes the per-file breakdown inside **`tests/reports/test-report.html`** and **`tests/reports/test-report.md`**.
+Running `npm run test:coverage` (and `npm test`) captures Node's native `--experimental-test-coverage` metrics across core backend and realtime modules (`board.constants.js`, `auth.middleware.js`, `realtime.auth.js`, `realtime.presence.js`, `realtime.sync.js`, `board-geometry.js`, `crypto.js`, `format.js`, `validation.js`), printing **Lines**, **Branches**, and **Functions** percentages.
 
-### Verified Coverage Results (Actual Execution)
+### Verified Coverage Results (Actual Execution — `npm run test:coverage`, 86/86 PASS)
 
 | File | Line % | Branch % | Funcs % |
 | --- | --- | --- | --- |
 | `src/constants/board.constants.js` | `100.00%` | `100.00%` | `100.00%` |
-| `src/middleware/auth.middleware.js` | `100.00%` | `93.75%` | `100.00%` |
-| `src/utils/board-geometry.js` | `100.00%` | `93.02%` | `100.00%` |
-| `src/utils/crypto.js` | `100.00%` | `91.67%` | `100.00%` |
+| `src/middleware/auth.middleware.js` | `100.00%` | `100.00%` | `100.00%` |
+| `src/modules/realtime/realtime.auth.js` | `100.00%` | `100.00%` | `100.00%` |
+| `src/modules/realtime/realtime.presence.js` | `100.00%` | `98.11%` | `100.00%` |
+| `src/modules/realtime/realtime.sync.js` | `100.00%` | `98.86%` | `100.00%` |
+| `src/utils/board-geometry.js` | `100.00%` | `97.12%` | `100.00%` |
+| `src/utils/crypto.js` | `100.00%` | `91.30%` | `100.00%` |
 | `src/utils/format.js` | `100.00%` | `100.00%` | `100.00%` |
-| `src/utils/validation.js` | `100.00%` | `94.94%` | `100.00%` |
-| **All covered files** | **`100.00%`** | **`93.77%`** | **`100.00%`** |
+| `src/utils/validation.js` | `100.00%` | `98.80%` | `100.00%` |
+| **All covered files** | **`100.00%`** | **`97.96%`** | **`100.00%`** |
 
 ---
 
@@ -168,17 +179,19 @@ Example: testing a helper such as `normalizeRotation(value)` from `src/utils/val
 | `Unknown option --experimental-test-coverage` | Node.js older than 20 | Upgrade to Node.js `22+` (`node -v`) |
 | `Cannot find package 'dotenv'` | Missing dependencies | Run `npm install` in `acio-hackathon-mirro` |
 | `ERR_MODULE_NOT_FOUND` in test import | Incorrect relative path after refactor | Verify imports target `../../src/...` and always include `.js` extension |
-| Cross-realm `deepEqual` mismatch on `node:vm` objects | Objects created inside `vm` use a separate `Object` prototype | Normalize via `JSON.parse(JSON.stringify(val))` before `assert.deepEqual` |
+| Cross-realm `deepEqual` mismatch on `node:vm` objects | Objects created inside `vm` use a separate `Object` prototype | Normalize via `JSON.parse(JSON.stringify(val))` or assert scalar fields explicitly before `assert.deepEqual` |
+| `Error: Unexpected content type` inside Yjs in `node:vm` | Host-realm intrinsics (`Object`, `Array`, `String`, `Number`, `Map`, etc.) passed to `vm.createContext()` break Yjs `constructor` checks | Do not pass built-in JS constructors from the host realm into `vm.createContext()` |
+| Yjs warning `Add Yjs type to a document before reading data` | Reading `.get()` on a new `Y.Map` before attaching it to the `Y.Doc` | Call `objectsMap.set(id, yMap)` before reading or mutating fields on `yMap` |
 | Set 4 shows `Skipped` in `npm test` | Live server, MySQL, or `ENABLE_EVAL_HOOKS=true` is not active | Expected offline; to include Set 4 live, run `npm start` with MySQL & `ENABLE_EVAL_HOOKS=true` in `.env` |
 
 ---
 
 ## 9. Test Execution Summary (Actual Latest Run)
 
-- **Unified command:** `npm test` (`tests/run-all.mjs`) executes all 4 sets (`85` total items across Sets 1–4) and saves `tests/reports/test-report.html` and `tests/reports/test-report.md`.
-- **Offline checks passed:** **76 / 76** (`21` in `unit.test.js` + `55` across `tests/unit/*` and `tests/integration/database.test.js`)
-- **Failed / Skipped:** **0** failed, **9** Set 4 live API/RBAC groups auto-skipped offline *(automatically run when Express + MySQL + `ENABLE_EVAL_HOOKS=true` are active)*
-- **Coverage:** **100.00% line**, **93.77% branch**, **100.00% function** across covered `src/` modules.
+- **Orchestrated suite:** `npm test` (`tests/run-all.mjs`) defines all 4 sets (`116` total items across Sets 1–4) and saves `tests/reports/test-report.html` and `tests/reports/test-report.md`.
+- **Verified offline runs:** **`107 / 107` passed** (`21/21` in `node --test tests/unit.test.js` + `86/86` in `npm run test:coverage` across all 8 unit suites and `tests/integration/database.test.js`).
+- **Failed / Skipped:** **0** failed in the verified runs above, **9** Set 4 live API/RBAC groups auto-skipped offline *(automatically run when Express + MySQL + `ENABLE_EVAL_HOOKS=true` are active)*.
+- **Coverage (`npm run test:coverage`):** **100.00% line**, **97.96% branch**, **100.00% function** across 9 covered `src/` modules.
 
 ---
 

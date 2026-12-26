@@ -7,6 +7,7 @@ import {
   inviteOrUpdateMember,
   removeBoardMember,
   createShareLink,
+  updateShareLink,
   revokeShareLink,
   previewShareLink,
   joinBoardViaShareLink,
@@ -29,6 +30,11 @@ export async function removeMemberController(req, res) {
 
 export async function createShareLinkController(req, res) {
   const { status, body } = await createShareLink(req.params.boardId, req.user.id, req.body);
+  res.status(status).json(body);
+}
+
+export async function updateShareLinkController(req, res) {
+  const { status, body } = await updateShareLink(req.params.boardId, req.params.token, req.user.id, req.body);
   res.status(status).json(body);
 }
 

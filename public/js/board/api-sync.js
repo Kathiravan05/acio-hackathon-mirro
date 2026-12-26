@@ -1,12 +1,174 @@
-// Mirro board module: REST/batch object persistence, Undo/Redo wiring, mirror math, styling, and title sync
-const history = createUndoManager({
+// Mirro board module: Real-time Yjs CRDT sync + REST fallback, isolated Undo/Redo wiring, mirror math, styling, and title sync
+const fallbackHistory = createUndoManager({
   maxSteps: 50,
   onChange: ({ canUndo, canRedo }) => {
+    if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) return;
     undoBtn.disabled = !canEdit || !canUndo;
     redoBtn.disabled = !canEdit || !canRedo;
   },
 });
+
+const history = {
+  push(action) {
+    if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) return;
+    fallbackHistory.push(action);
+  },
+  async undo() {
+    if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
+      realtimeSync.undo();
+      return;
+    }
+    await fallbackHistory.undo();
+  },
+  async redo() {
+    if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
+      realtimeSync.redo();
+      return;
+    }
+    await fallbackHistory.redo();
+  },
+  bindShortcuts(onError) {
+    document.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) {
+        return;
+      }
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        history.undo().catch(onError);
+      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        e.preventDefault();
+        history.redo().catch(onError);
+      }
+    });
+  },
+  notify() {
+    if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) return;
+    fallbackHistory.notify();
+  },
+};
 history.bindShortcuts((err) => showToast(err.message || 'Undo/Redo failed'));
+
+function updateSyncStatusBadge(status, label) {
+  if (!syncStatusBadge) return;
+  syncStatusBadge.hidden = false;
+  syncStatusBadge.className = `sync-badge sync-${status}`;
+  syncStatusBadge.textContent = label || status;
+}
+
+function getActiveDragObjectIds() {
+  const activeIds = new Set();
+  if (!dragState) return activeIds;
+  if (dragState.obj?.id) activeIds.add(dragState.obj.id);
+  if (Array.isArray(dragState.items)) {
+    for (const item of dragState.items) activeIds.add(item.id);
+  }
+  return activeIds;
+}
+
+function applyRealtimeSnapshot(snapshot, meta = {}) {
+  const nextList = (snapshot?.objects || []).map((o) => ({
+    ...o,
+    x: Number(o.x),
+    y: Number(o.y),
+    w: Number(o.w),
+    h: Number(o.h),
+    rotation: normalizeRotation(o.rotation),
+    textColor: o.textColor || (o.type === 'frame' ? '#475569' : '#0F172A'),
+    fontFamily: o.fontFamily || 'sans',
+    fontSize: Number(o.fontSize || 0),
+    isBold: Boolean(o.isBold),
+    isItalic: Boolean(o.isItalic),
+    bgColor: o.bgColor || '',
+    flipX: Boolean(o.flipX),
+    flipY: Boolean(o.flipY),
+    textAlign: o.textAlign || '',
+    textVAlign: o.textVAlign || '',
+    zIndex: Number(o.zIndex || 0),
+  }));
+
+  // Preserve in-progress local drag geometry or active inline editor text against incoming remote ticks
+  if (!meta.local) {
+    const draggingIds = getActiveDragObjectIds();
+    const curById = new Map(objects.map((o) => [o.id, o]));
+    for (const nextObj of nextList) {
+      const curObj = curById.get(nextObj.id);
+      if (!curObj) continue;
+      if (draggingIds.has(nextObj.id)) {
+        nextObj.x = curObj.x;
+        nextObj.y = curObj.y;
+        nextObj.w = curObj.w;
+        nextObj.h = curObj.h;
+        nextObj.rotation = curObj.rotation;
+      }
+      if (editingId === nextObj.id) {
+        nextObj.text = curObj.text;
+      }
+    }
+  }
+
+  objects = nextList;
+  sortObjectsByLayer();
+  selectedIds = new Set([...selectedIds].filter((id) => objects.some((o) => o.id === id)));
+
+  if (editingId && !objects.some((o) => o.id === editingId) && typeof closeInlineEditor === 'function') {
+    closeInlineEditor(false);
+  }
+
+  if (snapshot?.bgColor) {
+    const normalizedBg = normalizeHex(snapshot.bgColor, '#F8FAFC');
+    if (normalizedBg !== boardBgColor) {
+      boardBgColor = normalizedBg;
+      updateBoardBgUI();
+    }
+  }
+
+  if (snapshot?.boardName && snapshot.boardName !== currentBoardName && document.activeElement !== boardTitleInput) {
+    currentBoardName = snapshot.boardName;
+    boardTitleInput.value = currentBoardName;
+    document.title = `${currentBoardName} — Mirro`;
+  }
+
+  updateSelectionUI();
+  scheduleRender();
+}
+
+function startRealtimeBoard(board) {
+  if (typeof realtimeSync === 'undefined') return;
+  const token = typeof getToken === 'function' ? getToken() : null;
+  if (!token || !board?.id) return;
+  realtimeSync.init({
+    boardId: board.id,
+    token,
+    boardName: board.name || currentBoardName,
+    boardBgColor: board.bgColor || boardBgColor,
+    initialObjects: objects,
+    onStatusChange: updateSyncStatusBadge,
+    onUndoStateChange: ({ canUndo, canRedo }) => {
+      undoBtn.disabled = !canEdit || !canUndo;
+      redoBtn.disabled = !canEdit || !canRedo;
+    },
+    onStateApplied: (snapshot, meta) => {
+      applyRealtimeSnapshot(snapshot, meta);
+    },
+    onPresenceMessage: (msg) => {
+      if (typeof handleBoardPresenceMessage === 'function') {
+        handleBoardPresenceMessage(msg);
+      }
+    },
+    onAccessChange: (msg) => {
+      if (typeof handleBoardAccessChange === 'function') {
+        handleBoardAccessChange(msg);
+      }
+    },
+    onError: (msg) => {
+      showToast(msg);
+    },
+  });
+}
 
 async function refreshBoard() {
   const data = await api(`/api/boards/${encodeURIComponent(boardId)}/objects`);
@@ -36,6 +198,14 @@ async function refreshBoard() {
 }
 
 async function createObjectApi(payload, recordUndo = true) {
+  if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
+    const obj = realtimeSync.createObject(payload);
+    selectedIds = new Set([obj.id]);
+    updateSelectionUI();
+    scheduleRender();
+    return obj;
+  }
+
   const created = await api(`/api/boards/${encodeURIComponent(boardId)}/objects`, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -98,6 +268,9 @@ async function createObjectApi(payload, recordUndo = true) {
 }
 
 async function patchObjectApi(id, patch) {
+  if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
+    return realtimeSync.patchObject(id, patch);
+  }
   const res = await api(`/api/boards/${encodeURIComponent(boardId)}/objects/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
@@ -106,6 +279,9 @@ async function patchObjectApi(id, patch) {
 }
 
 async function batchApi(payload) {
+  if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
+    return realtimeSync.batchMutate(payload);
+  }
   return api(`/api/boards/${encodeURIComponent(boardId)}/objects/batch`, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -368,6 +544,11 @@ async function applyBoardBgColor(nextColor) {
   boardBgColor = after;
   updateBoardBgUI();
   scheduleRender();
+
+  if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
+    realtimeSync.setBoardBackground(after);
+    return;
+  }
 
   try {
     await api(`/api/boards/${encodeURIComponent(boardId)}/background`, {

@@ -36,9 +36,8 @@ async function openShareModal({ boardId, boardName, onToast = () => {} }) {
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
-  closeBtn.className = 'btn-danger-ghost';
+  closeBtn.className = 'share-close';
   closeBtn.textContent = '×';
-  closeBtn.style.fontSize = '20px';
   closeBtn.setAttribute('aria-label', 'Close share dialog');
   header.append(titleWrap, closeBtn);
 
@@ -64,14 +63,14 @@ async function openShareModal({ boardId, boardName, onToast = () => {} }) {
   const membersList = document.createElement('div');
   membersList.className = 'share-list';
   const membersHeading = document.createElement('div');
-  membersHeading.className = 'share-section-label';
+  membersHeading.className = 'share-label';
 
   const linksList = document.createElement('div');
   linksList.className = 'share-list';
 
-  function makeRoleSelect(defaultValue) {
+  function makeRoleSelect(defaultValue, extraClass = '') {
     const sel = document.createElement('select');
-    sel.className = 'share-select';
+    sel.className = extraClass ? `share-select ${extraClass}` : 'share-select';
     for (const r of ['editor', 'commenter', 'viewer']) {
       const opt = document.createElement('option');
       opt.value = r;
@@ -87,7 +86,7 @@ async function openShareModal({ boardId, boardName, onToast = () => {} }) {
     membersList.innerHTML = '';
     for (const m of members) {
       const row = document.createElement('div');
-      row.className = 'share-row';
+      row.className = 'share-list-row';
 
       const info = document.createElement('div');
       info.className = 'share-member-info';
@@ -110,12 +109,31 @@ async function openShareModal({ boardId, boardName, onToast = () => {} }) {
 
       const right = document.createElement('div');
       right.className = 'share-row-actions';
-      const roleEl = document.createElement('span');
-      roleEl.className = 'role-badge';
-      roleEl.textContent = m.role;
-      right.appendChild(roleEl);
 
       if (isOwner && m.role !== 'owner') {
+        const memberRoleSelect = makeRoleSelect(m.role, 'share-select-sm');
+        memberRoleSelect.setAttribute('aria-label', `Role for ${m.name}`);
+        let prevRole = m.role;
+        memberRoleSelect.addEventListener('change', async () => {
+          const nextRole = memberRoleSelect.value;
+          memberRoleSelect.disabled = true;
+          try {
+            const res = await api(`/api/boards/${encodeURIComponent(boardId)}/members`, {
+              method: 'POST',
+              body: JSON.stringify({ email: m.email, role: nextRole }),
+            });
+            members = res.members || [];
+            renderMembers();
+            onToast(`Updated ${m.name} to ${nextRole}.`);
+          } catch (err) {
+            memberRoleSelect.value = prevRole;
+            onToast(err.message || 'Could not update member role');
+          } finally {
+            memberRoleSelect.disabled = false;
+          }
+        });
+        right.appendChild(memberRoleSelect);
+
         const rmBtn = document.createElement('button');
         rmBtn.type = 'button';
         rmBtn.className = 'btn-danger-ghost';
@@ -140,6 +158,11 @@ async function openShareModal({ boardId, boardName, onToast = () => {} }) {
           }
         });
         right.appendChild(rmBtn);
+      } else {
+        const roleEl = document.createElement('span');
+        roleEl.className = 'role-badge';
+        roleEl.textContent = m.role;
+        right.appendChild(roleEl);
       }
 
       row.append(info, right);
@@ -160,20 +183,45 @@ async function openShareModal({ boardId, boardName, onToast = () => {} }) {
     for (const link of shareLinks) {
       const fullUrl = `${window.location.origin}/share/${encodeURIComponent(link.token)}`;
       const row = document.createElement('div');
-      row.className = 'share-row';
+      row.className = 'share-list-row';
 
       const info = document.createElement('div');
-      info.style.minWidth = '0';
+      info.className = 'share-link-info';
       const badge = document.createElement('span');
       badge.className = 'role-badge';
-      badge.textContent = `${link.role} link`;
+      badge.textContent = 'Link';
       const pathText = document.createElement('span');
       pathText.className = 'share-link-preview';
-      pathText.textContent = ` /share/${link.token.slice(0, 10)}...`;
+      pathText.textContent = `/share/${link.token.slice(0, 10)}...`;
       info.append(badge, pathText);
 
       const right = document.createElement('div');
       right.className = 'share-row-actions';
+
+      const linkRoleSel = makeRoleSelect(link.role, 'share-select-sm');
+      linkRoleSel.setAttribute('aria-label', 'Share link access role');
+      const prevLinkRole = link.role;
+      linkRoleSel.addEventListener('change', async () => {
+        const nextRole = linkRoleSel.value;
+        linkRoleSel.disabled = true;
+        try {
+          const res = await api(
+            `/api/boards/${encodeURIComponent(boardId)}/share-links/${encodeURIComponent(link.token)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({ role: nextRole }),
+            },
+          );
+          shareLinks = res.shareLinks || shareLinks.map((l) => (l.token === link.token ? { ...l, role: nextRole } : l));
+          renderLinks();
+          onToast(`Updated invite link access to ${nextRole}.`);
+        } catch (err) {
+          linkRoleSel.value = prevLinkRole;
+          onToast(err.message || 'Could not update share link role');
+        } finally {
+          linkRoleSel.disabled = false;
+        }
+      });
 
       const copyBtn = document.createElement('button');
       copyBtn.type = 'button';
@@ -213,7 +261,7 @@ async function openShareModal({ boardId, boardName, onToast = () => {} }) {
         }
       });
 
-      right.append(copyBtn, revokeBtn);
+      right.append(linkRoleSel, copyBtn, revokeBtn);
       row.append(info, right);
       linksList.appendChild(row);
     }
@@ -224,15 +272,15 @@ async function openShareModal({ boardId, boardName, onToast = () => {} }) {
     const inviteSection = document.createElement('div');
     inviteSection.className = 'share-section';
     const inviteLabel = document.createElement('div');
-    inviteLabel.className = 'share-section-label';
+    inviteLabel.className = 'share-label';
     inviteLabel.textContent = 'Invite by Email';
 
     const inviteForm = document.createElement('form');
-    inviteForm.className = 'share-inline-form';
+    inviteForm.className = 'share-row';
     const emailInput = document.createElement('input');
     emailInput.type = 'email';
     emailInput.required = true;
-    emailInput.className = 'form-input';
+    emailInput.className = 'form-input share-input';
     emailInput.placeholder = 'teammate@example.com';
     const roleSelect = makeRoleSelect('editor');
     const saveBtn = document.createElement('button');
@@ -268,7 +316,7 @@ async function openShareModal({ boardId, boardName, onToast = () => {} }) {
     const linksTop = document.createElement('div');
     linksTop.className = 'share-links-header';
     const linksLabel = document.createElement('div');
-    linksLabel.className = 'share-section-label';
+    linksLabel.className = 'share-label';
     linksLabel.textContent = 'Shareable Invite Links';
     const linksControls = document.createElement('div');
     linksControls.className = 'share-row-actions';

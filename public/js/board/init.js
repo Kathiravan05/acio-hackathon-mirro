@@ -14,6 +14,7 @@ function updateSelectionUI() {
   if (!canEdit || selectedIds.size === 0) {
     selectionBar.hidden = true;
     updateLayersUI();
+    if (typeof emitPresenceSelection === 'function') emitPresenceSelection();
     return;
   }
   const selected = objects.filter((o) => selectedIds.has(o.id));
@@ -21,6 +22,7 @@ function updateSelectionUI() {
     selectedIds.clear();
     selectionBar.hidden = true;
     updateLayersUI();
+    if (typeof emitPresenceSelection === 'function') emitPresenceSelection();
     return;
   }
   selectionBar.hidden = false;
@@ -112,6 +114,7 @@ function updateSelectionUI() {
   sendBackwardBtn.disabled = !canMoveDown;
   sendBackBtn.disabled = !canMoveDown;
   updateLayersUI();
+  if (typeof emitPresenceSelection === 'function') emitPresenceSelection();
 }
 
 function updateBoardBgUI() {
@@ -309,6 +312,8 @@ shareBtn.addEventListener('click', () => {
 });
 
 logoutBtn.addEventListener('click', async () => {
+  if (typeof resetBoardPresence === 'function') resetBoardPresence();
+  if (typeof realtimeSync !== 'undefined') realtimeSync.destroy();
   try {
     await api('/api/auth/logout', { method: 'POST' });
   } catch {
@@ -318,6 +323,10 @@ logoutBtn.addEventListener('click', async () => {
   window.location.href = '/login';
 });
 
+window.addEventListener('beforeunload', () => {
+  if (typeof resetBoardPresence === 'function') resetBoardPresence();
+  if (typeof realtimeSync !== 'undefined') realtimeSync.destroy();
+});
 
 // Access Denied UI (never exposes board title or contents)
 function showAccessDenied() {
@@ -325,6 +334,9 @@ function showAccessDenied() {
   boardTitleInput.value = 'Board unavailable';
   boardTitleInput.readOnly = true;
   roleBadgeEl.textContent = '';
+  if (syncStatusBadge) syncStatusBadge.hidden = true;
+  if (presenceStack) presenceStack.hidden = true;
+  if (typeof resetBoardPresence === 'function') resetBoardPresence();
   bgControlWrap.hidden = true;
   bgPopover.hidden = true;
   layersBtn.style.display = 'none';
@@ -342,6 +354,80 @@ function showAccessDenied() {
   const deniedEl = document.getElementById('accessDenied');
   if (deniedEl) deniedEl.hidden = false;
   document.body.classList.remove('auth-pending');
+}
+
+function applyBoardRoleUI(nextRole, { announce = false, sharedByName = null, sharedByEmail = null } = {}) {
+  const prevCanEdit = canEdit;
+  const role = String(nextRole || 'viewer');
+  isOwner = role === 'owner';
+  canEdit = role === 'owner' || role === 'editor';
+
+  roleBadgeEl.textContent = role;
+  if (sharedByName !== null) {
+    if (role !== 'owner' && sharedByName) {
+      const emailPart = sharedByEmail ? ` (${sharedByEmail})` : '';
+      roleBadgeEl.title = `Shared by ${sharedByName}${emailPart}`;
+    } else {
+      roleBadgeEl.title = '';
+    }
+  }
+
+  boardTitleInput.readOnly = !isOwner;
+  boardTitleInput.title = isOwner ? 'Click to rename board' : 'Only the owner can rename this board';
+
+  bgControlWrap.hidden = !canEdit;
+  if (!canEdit && bgPopover) bgPopover.hidden = true;
+  undoBtn.style.display = canEdit ? '' : 'none';
+  redoBtn.style.display = canEdit ? '' : 'none';
+  for (const el of toolRail.querySelectorAll('.edit-only')) {
+    el.style.display = canEdit ? '' : 'none';
+  }
+
+  if (!canEdit) {
+    if (typeof closeInlineEditor === 'function' && editingId) closeInlineEditor(false);
+    selectedIds.clear();
+    setTool('hand');
+  } else if (!prevCanEdit && activeTool === 'hand') {
+    setTool('select');
+  } else {
+    canvasHint.textContent = canEdit ? (TOOL_HINTS[activeTool] || '') : 'Read-only · Drag to pan · Ctrl+Wheel to zoom';
+  }
+
+  if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
+    const snap = typeof realtimeSync.getUndoState === 'function' ? realtimeSync.getUndoState() : null;
+    if (snap) {
+      undoBtn.disabled = !canEdit || !snap.canUndo;
+      redoBtn.disabled = !canEdit || !snap.canRedo;
+    } else if (!canEdit) {
+      undoBtn.disabled = true;
+      redoBtn.disabled = true;
+    }
+  } else {
+    history.notify();
+  }
+
+  updateSelectionUI();
+  scheduleRender();
+
+  if (announce) {
+    const label = role.charAt(0).toUpperCase() + role.slice(1);
+    showToast(`Your access was updated to ${label}.`);
+  }
+}
+
+function handleBoardAccessChange(msg) {
+  if (!msg || typeof msg.type !== 'string') return;
+  if (msg.type === 'access:revoked') {
+    if (typeof closeInlineEditor === 'function' && editingId) closeInlineEditor(false);
+    selectedIds.clear();
+    if (typeof realtimeSync !== 'undefined') realtimeSync.destroy();
+    showAccessDenied();
+    showToast(msg.reason || 'Your access to this board was removed.');
+    return;
+  }
+  if (msg.type === 'access:updated' && msg.role) {
+    applyBoardRoleUI(msg.role, { announce: true });
+  }
 }
 
 window.addEventListener('resize', resizeCanvas);
@@ -363,24 +449,10 @@ async function init() {
     boardBgColor = normalizeHex(board.bgColor, '#F8FAFC');
     boardTitleInput.value = board.name;
     document.title = `${board.name} — Mirro`;
-    roleBadgeEl.textContent = board.role;
-    if (board.role !== 'owner' && board.sharedByName) {
-      const emailPart = board.sharedByEmail ? ` (${board.sharedByEmail})` : '';
-      roleBadgeEl.title = `Shared by ${board.sharedByName}${emailPart}`;
-    } else {
-      roleBadgeEl.title = '';
-    }
-    isOwner = board.role === 'owner';
-    canEdit = board.role === 'owner' || board.role === 'editor';
-    boardTitleInput.readOnly = !isOwner;
-    boardTitleInput.title = isOwner ? 'Click to rename board' : 'Only the owner can rename this board';
-
-    bgControlWrap.hidden = !canEdit;
-    undoBtn.style.display = canEdit ? '' : 'none';
-    redoBtn.style.display = canEdit ? '' : 'none';
-    for (const el of toolRail.querySelectorAll('.edit-only')) {
-      el.style.display = canEdit ? '' : 'none';
-    }
+    applyBoardRoleUI(board.role, {
+      sharedByName: board.sharedByName || '',
+      sharedByEmail: board.sharedByEmail || '',
+    });
 
     buildColorPalette();
     setTool(canEdit ? 'select' : 'hand');
@@ -390,6 +462,7 @@ async function init() {
 
     await refreshBoard();
     fitToContent();
+    startRealtimeBoard(board);
 
     const params = new URLSearchParams(window.location.search);
     if (isOwner && params.get('new') === '1') {

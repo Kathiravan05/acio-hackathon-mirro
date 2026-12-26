@@ -10,6 +10,7 @@ import {
   inviteMemberController,
   removeMemberController,
   createShareLinkController,
+  updateShareLinkController,
   revokeShareLinkController,
   previewShareLinkController,
   joinShareLinkController,
@@ -30,6 +31,12 @@ router.post(
   requireAuth,
   requireBoardRole('owner'),
   asyncHandler(createShareLinkController),
+);
+router.patch(
+  '/api/boards/:boardId/share-links/:token',
+  requireAuth,
+  requireBoardRole('owner'),
+  asyncHandler(updateShareLinkController),
 );
 router.delete(
   '/api/boards/:boardId/share-links/:token',

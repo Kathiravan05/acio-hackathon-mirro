@@ -173,6 +173,10 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  const hoverPt = screenToWorld(e.clientX, e.clientY);
+  if (typeof emitPresenceCursor === 'function') {
+    emitPresenceCursor(hoverPt.x, hoverPt.y);
+  }
   if (!dragState) {
     const badgeHit = hitHiddenBadge(e.clientX, e.clientY);
     const nextCovererId = badgeHit ? badgeHit.covererId : null;
@@ -190,18 +194,23 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
 
-  const pt = screenToWorld(e.clientX, e.clientY);
+  const pt = hoverPt;
 
   if (dragState.mode === 'move') {
     const dx = pt.x - dragState.startX;
     const dy = pt.y - dragState.startY;
     if (Math.abs(dx) > 1 || Math.abs(dy) > 1) dragState.moved = true;
+    const movedObjs = [];
     for (const item of dragState.items) {
       const obj = findObj(item.id);
       if (obj) {
         obj.x = Math.round(item.x + dx);
         obj.y = Math.round(item.y + dy);
+        movedObjs.push(obj);
       }
+    }
+    if (dragState.moved && typeof emitPresenceTransform === 'function') {
+      emitPresenceTransform(movedObjs);
     }
     scheduleRender();
     return;
@@ -217,6 +226,9 @@ canvas.addEventListener('pointermove', (e) => {
     }
     obj.rotation = normalizeRotation(deg);
     updateSelectionUI();
+    if (typeof emitPresenceTransform === 'function') {
+      emitPresenceTransform([obj]);
+    }
     scheduleRender();
     return;
   }
@@ -250,6 +262,9 @@ canvas.addEventListener('pointermove', (e) => {
       obj.w = sized.w;
       obj.h = sized.h;
     }
+    if (typeof emitPresenceTransform === 'function') {
+      emitPresenceTransform([obj]);
+    }
     scheduleRender();
     return;
   }
@@ -262,6 +277,9 @@ canvas.addEventListener('pointermove', (e) => {
     obj.y = Math.round(pt.y);
     obj.w = Math.round(endX - obj.x);
     obj.h = Math.round(endY - obj.y);
+    if (typeof emitPresenceTransform === 'function') {
+      emitPresenceTransform([obj]);
+    }
     scheduleRender();
     return;
   }
@@ -270,6 +288,9 @@ canvas.addEventListener('pointermove', (e) => {
     const obj = dragState.obj;
     obj.w = Math.round(pt.x - dragState.before.x);
     obj.h = Math.round(pt.y - dragState.before.y);
+    if (typeof emitPresenceTransform === 'function') {
+      emitPresenceTransform([obj]);
+    }
     scheduleRender();
     return;
   }
@@ -326,7 +347,11 @@ async function finishDrag() {
     return;
   }
 
-  if (st.mode === 'move' && st.moved) {
+  if (st.mode === 'move') {
+    if (!st.moved) {
+      if (typeof clearPresenceTransform === 'function') clearPresenceTransform();
+      return;
+    }
     const before = st.items.map((it) => ({ id: it.id, x: it.x, y: it.y }));
     const after = st.items.map((it) => {
       const obj = findObj(it.id);
@@ -359,6 +384,8 @@ async function finishDrag() {
       }
       scheduleRender();
       showToast(err.message || 'Could not save position');
+    } finally {
+      if (typeof clearPresenceTransform === 'function') clearPresenceTransform();
     }
     return;
   }
@@ -368,6 +395,7 @@ async function finishDrag() {
     const beforeRot = normalizeRotation(st.before.rotation);
     const afterRot = normalizeRotation(obj.rotation);
     if (beforeRot === afterRot) {
+      if (typeof clearPresenceTransform === 'function') clearPresenceTransform();
       scheduleRender();
       return;
     }
@@ -394,6 +422,8 @@ async function finishDrag() {
       updateSelectionUI();
       scheduleRender();
       showToast(err.message || 'Could not save rotation');
+    } finally {
+      if (typeof clearPresenceTransform === 'function') clearPresenceTransform();
     }
     return;
   }
@@ -411,6 +441,7 @@ async function finishDrag() {
       before.w === after.w &&
       before.h === after.h
     ) {
+      if (typeof clearPresenceTransform === 'function') clearPresenceTransform();
       scheduleRender();
       return;
     }
@@ -434,6 +465,8 @@ async function finishDrag() {
       Object.assign(obj, before);
       scheduleRender();
       showToast(err.message || 'Could not save size');
+    } finally {
+      if (typeof clearPresenceTransform === 'function') clearPresenceTransform();
     }
     return;
   }
@@ -502,6 +535,9 @@ async function finishDrag() {
 canvas.addEventListener('pointerup', finishDrag);
 canvas.addEventListener('pointercancel', finishDrag);
 canvas.addEventListener('pointerleave', () => {
+  if (typeof clearPresenceCursor === 'function') {
+    clearPresenceCursor();
+  }
   if (hoveredBadgeCovererId) {
     hoveredBadgeCovererId = null;
     updateCursor();

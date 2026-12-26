@@ -139,6 +139,21 @@ export async function insertShareLink(token, boardId, role, createdBy, expiresAt
 }
 
 /**
+ * Updates the role on an active (unexpired) invite link scoped to a board.
+ * @param {string} boardId
+ * @param {string} token
+ * @param {string} role
+ * @returns {Promise<number>} Number of updated rows.
+ */
+export async function updateShareLinkRole(boardId, token, role) {
+  const [result] = await pool.query(
+    'UPDATE share_links SET role = ? WHERE token = ? AND board_id = ? AND expires_at > ?',
+    [role, token, boardId, Date.now()],
+  );
+  return result.affectedRows;
+}
+
+/**
  * Deletes an invite link scoped to a board.
  * @param {string} boardId
  * @param {string} token

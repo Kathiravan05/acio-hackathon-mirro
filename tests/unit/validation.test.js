@@ -131,8 +131,10 @@ describe('Input Safety & Shape Validation Checks', () => {
       framePlus: stepFontSize(0, 'frame', 2),
       minClamp: stepFontSize(10, 'sticky', -4),
       maxClamp: stepFontSize(94, 'text', 10),
+      defaultDelta: stepFontSize(14, 'frame'),
+      zeroDelta: stepFontSize(14, 'sticky', 0),
     };
-    assert.deepEqual(stepped, { stickyPlus: 16, stickyMinus: 12, textPlus: 20, framePlus: 15, minClamp: 10, maxClamp: 96 });
+    assert.deepEqual(stepped, { stickyPlus: 16, stickyMinus: 12, textPlus: 20, framePlus: 15, minClamp: 10, maxClamp: 96, defaultDelta: 16, zeroDelta: 14 });
     reportCase('TC_VAL_007', 'Validation', 'Font size clamping & +/- stepping from type defaults', `clamped=${JSON.stringify(clamped)}, stepped=${JSON.stringify(stepped)}`);
   });
 

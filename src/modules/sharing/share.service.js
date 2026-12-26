@@ -5,6 +5,7 @@
 import { ALLOWED_SHARE_ROLES, ROLE_RANK } from '../../constants/board.constants.js';
 import { makeToken } from '../../utils/crypto.js';
 import { logActivity } from '../../utils/logger.js';
+import { defaultRoomManager } from '../realtime/realtime.rooms.js';
 import {
   listBoardMembers,
   listActiveShareLinks,
@@ -15,6 +16,7 @@ import {
   upgradeBoardMemberRole,
   deleteBoardMember,
   insertShareLink,
+  updateShareLinkRole,
   deleteShareLink,
   findShareLinkPreview,
   findShareLinkForJoin,
@@ -67,6 +69,7 @@ export async function inviteOrUpdateMember(boardId, actorId, body) {
     'member.invited',
     existingRole ? `Changed ${email} role to ${role}` : `Invited ${email} as ${role}`,
   );
+  defaultRoomManager.notifyAccessChange(boardId, targetUserId, role);
 
   const members = await listBoardMembers(boardId);
   return { status: 200, body: { members } };
@@ -90,6 +93,7 @@ export async function removeBoardMember(boardId, targetUserId, actorId) {
 
   await deleteBoardMember(boardId, targetUserId);
   await logActivity(boardId, actorId, 'member.removed', `Removed ${existing.email || 'member'} from board`);
+  defaultRoomManager.notifyAccessChange(boardId, targetUserId, null);
   const members = await listBoardMembers(boardId);
   return { status: 200, body: { members } };
 }
@@ -117,6 +121,28 @@ export async function createShareLink(boardId, actorId, body) {
   await logActivity(boardId, actorId, 'share.created', `Created ${role} invite link (${days}d)`);
 
   return { status: 201, body: { shareLink: { token, role, expiresAt } } };
+}
+
+/**
+ * Updates the role assigned to an active invite link.
+ * @param {string} boardId
+ * @param {string} token
+ * @param {string} actorId
+ * @param {object} body
+ * @returns {Promise<{status: number, body: object}>}
+ */
+export async function updateShareLink(boardId, token, actorId, body) {
+  const role = String(body?.role || '').trim().toLowerCase();
+  if (!ALLOWED_SHARE_ROLES.has(role)) {
+    return { status: 400, body: { error: 'Role must be editor, commenter, or viewer.' } };
+  }
+  const affectedRows = await updateShareLinkRole(boardId, token, role);
+  if (affectedRows === 0) {
+    return { status: 404, body: { error: 'Share link not found or has expired.' } };
+  }
+  await logActivity(boardId, actorId, 'share.updated', `Updated invite link role to ${role}`);
+  const shareLinks = await listActiveShareLinks(boardId);
+  return { status: 200, body: { shareLinks } };
 }
 
 /**
@@ -180,6 +206,7 @@ export async function joinBoardViaShareLink(token, userId) {
       'member.joined',
       `Upgraded role from ${currentRole} to ${link.role} via invite link`,
     );
+    defaultRoomManager.notifyAccessChange(link.boardId, userId, link.role);
   } else {
     await upsertBoardMember(link.boardId, userId, link.role, link.createdBy || null);
     await logActivity(

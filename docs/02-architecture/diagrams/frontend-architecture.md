@@ -1,35 +1,33 @@
 # Frontend Architecture Diagram
 
-`public/board.html` loads classic `<script>` tags sequentially so shared `window.*` symbols and the 9 Canvas modules initialize in deterministic order without a bundler.
+`public/board.html` loads classic `<script>` tags sequentially so shared `window.*` symbols, `vendor/yjs.min.js`, and the 11 Canvas modules initialize in deterministic order without a bundler.
 
 ```mermaid
-flowchart LR
+flowchart TD
   subgraph Step1["1. Page &amp; Shared Helpers"]
-    direction TB
-    HTML["board.html<br/>(auth-pending guard)"]
-    CSS["CSS: style.css +<br/>board/layout, toolbar,<br/>layers-stack"]
-    Core["1. core/api.js<br/>2. components/confirm.js<br/>3. core/undo.js<br/>4. components/share.js<br/>5. components/logs.js"]
+    HTML["board.html (auth-pending guard + presence stack)"]
+    CSS["CSS: style.css + board/layout, toolbar, layers-stack"]
+    Core["core/api.js, core/undo.js, confirm, share, logs, vendor/yjs.min.js"]
     HTML --> CSS
     HTML --> Core
   end
 
   subgraph Step2["2. Canvas State &amp; Rendering"]
-    direction TB
-    B1["6. board/state.js<br/>(state, tool, zoom)"]
-    B2["7. board/geometry.js<br/>(bounds, mirror, fonts)"]
-    B3["8. board/renderer.js<br/>(HiDPI Canvas + culling)"]
-    B4["9. board/hit-testing.js<br/>(shape/handle/edge hits)"]
+    B1["board/state.js (state, tool, zoom, peers)"]
+    B2["board/geometry.js (bounds, mirror, fonts)"]
+    B3["board/renderer.js (HiDPI Canvas + cursors)"]
+    B4["board/hit-testing.js (shape/handle/edge hits)"]
     B1 --> B2 --> B3 --> B4
   end
 
-  subgraph Step3["3. Sync, Editing &amp; Boot"]
-    direction TB
-    B5["10. board/api-sync.js<br/>(CRUD + batch sync)"]
-    B6["11. board/layers-stack.js<br/>(z_index + hidden picker)"]
-    B7["12. board/editor.js<br/>(inline text + styling)"]
-    B8["13. board/interactions.js<br/>(drag, rotate, shortcuts)"]
-    B9["14. board/init.js<br/>(auth check + load board)"]
-    B5 --> B6 --> B7 --> B8 --> B9
+  subgraph Step3["3. CRDT Sync, Presence &amp; Boot"]
+    B4B["board/realtime-sync.js (Yjs CRDT + WS + UndoManager)"]
+    B4C["board/presence.js (avatars + 35ms cursors)"]
+    B5["board/api-sync.js (CRDT + REST fallback)"]
+    B6["board/layers-stack.js (z_index + hidden picker)"]
+    B7["board/editor.js + interactions.js"]
+    B9["board/init.js (auth + WS boot)"]
+    B4B --> B4C --> B5 --> B6 --> B7 --> B9
   end
 
   Step1 --> Step2 --> Step3

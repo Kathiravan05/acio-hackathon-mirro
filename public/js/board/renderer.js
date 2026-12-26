@@ -342,11 +342,12 @@ function drawObject(obj) {
   ctx.restore();
 }
 
-function drawSelectionOverlay() {
+function drawSelectionOverlay(sourceObjects) {
   if (selectedIds.size === 0) return;
   const handleR = 5 / zoom;
+  const list = Array.isArray(sourceObjects) ? sourceObjects : objects;
 
-  for (const obj of objects) {
+  for (const obj of list) {
     if (!selectedIds.has(obj.id)) continue;
     ctx.save();
     ctx.strokeStyle = '#2563eb';
@@ -451,10 +452,22 @@ function render() {
   const cullMaxX = cullMinX + viewW / zoom + pad * 2;
   const cullMaxY = cullMinY + viewH / zoom + pad * 2;
 
+  const remoteTransforms = typeof getRemoteTransformMap === 'function' ? getRemoteTransformMap() : null;
+  const localDragIds = typeof getActiveDragObjectIds === 'function' ? getActiveDragObjectIds() : null;
+  const displayObjects = remoteTransforms && remoteTransforms.size > 0
+    ? objects.map((obj) => {
+        if (localDragIds && localDragIds.has(obj.id)) return obj;
+        const patch = remoteTransforms.get(obj.id);
+        return patch
+          ? { ...obj, x: patch.x, y: patch.y, w: patch.w, h: patch.h, rotation: patch.rotation }
+          : obj;
+      })
+    : objects;
+
   const frames = [];
   const shapes = [];
   const connectors = [];
-  for (const obj of objects) {
+  for (const obj of displayObjects) {
     const b = getBounds(obj);
     if (b.maxX < cullMinX || b.minX > cullMaxX || b.maxY < cullMinY || b.minY > cullMaxY) {
       continue;
@@ -479,7 +492,11 @@ function render() {
   const hiddenGroups = objects.length >= 2 ? getHiddenObjectGroupsLocal() : [];
   drawHiddenGhosts(hiddenGroups, cullMinX, cullMinY, cullMaxX, cullMaxY);
 
-  drawSelectionOverlay();
+  if (typeof drawRemoteSelections === 'function') {
+    drawRemoteSelections(ctx, [...frames, ...shapes, ...connectors]);
+  }
+
+  drawSelectionOverlay(displayObjects);
   drawLayerHoverOverlay();
 
   // Marquee multi-select box
@@ -495,6 +512,10 @@ function render() {
     ctx.fillRect(mx, my, mw, mh);
     ctx.strokeRect(mx, my, mw, mh);
     ctx.restore();
+  }
+
+  if (typeof drawRemoteCursors === 'function') {
+    drawRemoteCursors(ctx);
   }
 
   ctx.restore();

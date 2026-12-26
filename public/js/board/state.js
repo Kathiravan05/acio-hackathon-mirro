@@ -8,6 +8,8 @@ const boardId = decodeURIComponent(window.location.pathname.split('/').filter(Bo
 
 const boardTitleInput = document.getElementById('boardTitleInput');
 const roleBadgeEl = document.getElementById('roleBadge');
+const syncStatusBadge = document.getElementById('syncStatusBadge');
+const presenceStack = document.getElementById('presenceStack');
 const bgControlWrap = document.getElementById('bgControlWrap');
 const bgMenuBtn = document.getElementById('bgMenuBtn');
 const bgSwatchPreview = document.getElementById('bgSwatchPreview');

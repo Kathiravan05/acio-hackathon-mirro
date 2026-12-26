@@ -14,6 +14,9 @@
 .share-card {
   width: 100%;
   max-width: 520px;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
@@ -28,6 +31,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .share-title {
@@ -52,6 +56,7 @@
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 6px;
+  flex-shrink: 0;
 }
 
 .share-close:hover {
@@ -61,17 +66,29 @@
 
 .share-body {
   padding: 18px 20px;
-  max-height: 70vh;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
 .share-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+}
+
+.share-divider {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 16px;
+}
+
+.share-links-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .share-label {
@@ -91,12 +108,44 @@
 
 .share-input {
   flex: 1;
+  width: auto;
   min-width: 180px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
 }
 
 .share-select {
   width: auto;
-  min-width: 120px;
+  min-width: 112px;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.share-select:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.share-select-sm {
+  height: 30px;
+  min-width: 96px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.share-row .btn-primary,
+.share-links-header .btn-outline {
+  height: 36px;
+  padding: 0 14px;
 }
 
 .share-list {
@@ -121,6 +170,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1;
 }
 
 .share-avatar {
@@ -128,7 +178,7 @@
   height: 30px;
   border-radius: 50%;
   color: #ffffff;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -140,6 +190,9 @@
   font-size: 13px;
   font-weight: 600;
   color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .share-member-email {
@@ -150,6 +203,18 @@
   text-overflow: ellipsis;
 }
 
+.share-link-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.share-link-info .role-badge {
+  flex-shrink: 0;
+}
+
 .share-row-actions {
   display: flex;
   align-items: center;
@@ -157,10 +222,19 @@
   flex-shrink: 0;
 }
 
+.share-list-row .btn-outline,
+.share-list-row .btn-danger-ghost {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
 .share-link-preview {
   font-size: 12px;
   color: #64748b;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .share-muted {

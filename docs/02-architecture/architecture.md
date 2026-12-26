@@ -1,6 +1,6 @@
 # Mirro — Software Architecture Documentation
 
-This document describes the modular software architecture of **Mirro** (`acio-hackathon-mirro`) at **Milestones M1 & M2 Complete**.
+This document describes the modular software architecture of **Mirro** (`acio-hackathon-mirro`) at **Milestones M1, M2 & M3 Complete**.
 
 ---
 
@@ -10,10 +10,10 @@ This document describes the modular software architecture of **Mirro** (`acio-ha
 | --- | --- | --- |
 | **Application Architecture** | Modular Monolith (single Express 5 process serving both static HTML/CSS/JS pages and REST `/api/*` endpoints) | Keeps memory footprint within 160–256 MB RAM on low-cost hosts with zero CORS or SSR overhead. |
 | **Architectural Style** | Feature-based Layered Architecture (`routes → controller → service → model → MySQL pool`) + client-side MVC-style modular canvas engine | Enforces strict separation between HTTP transport, validation, business logic, SQL persistence, and Canvas rendering. |
-| **Frontend Architecture** | Plain HTML5 + modular CSS3 + Vanilla ES5/ES6 classic browser scripts (`core/`, `components/`, `pages/`, `board/`) | Zero bundler/framework overhead; `sessionStorage` Bearer auth enables multi-tab multi-user testing; HiDPI Canvas 2D with viewport culling scales smoothly to 2,000+ objects. |
-| **Backend Architecture** | Node.js 22 ESM (`"type": "module"`), Express 5.1, `server.js` entrypoint → `src/app.js` → 9 domain modules under `src/modules/` | Eliminates monolithic route files; pure utils (`crypto`, `validation`, `board-geometry`, `format`) carry zero DB dependencies for fast unit testing. |
+| **Frontend Architecture** | Plain HTML5 + modular CSS3 + Vanilla ES5/ES6 classic browser scripts (`core/`, `components/`, `pages/`, `board/`, plus self-hosted `vendor/yjs.min.js`) | Zero bundler/framework overhead; `sessionStorage` Bearer auth enables multi-tab multi-user testing; HiDPI Canvas 2D with viewport culling scales smoothly to 2,000+ objects. |
+| **Backend Architecture** | Node.js 22 ESM (`"type": "module"`), Express 5.1, `server.js` entrypoint → `src/app.js` → 10 domain modules under `src/modules/` (incl. `realtime` WebSocket + CRDT) | Eliminates monolithic route files; pure utils (`crypto`, `validation`, `board-geometry`, `format`) carry zero DB dependencies for fast unit testing. |
 | **Database Architecture** | MySQL 8+ / MariaDB 10.6+ via `mysql2/promise` pool (`connectionLimit: 5`, `utf8mb4`), 11 normalized relational tables + transactional batch mutations | Enforces referential integrity via foreign keys and ACID transactions while bounding connection memory usage. |
-| **External Integrations** | None currently (zero third-party APIs or external auth providers). M3 (`ws` + `yjs`) and M6 (async AI facilitator) are planned future milestones. | Avoids external runtime dependencies in M1–M2. |
+| **Realtime & External Integrations** | Same-port `ws` WebSocket gateway + `yjs` CRDT rooms + ephemeral in-memory presence registry (zero third-party SaaS APIs). M4 (snapshots/history), M5 (comments), and M6 (async AI facilitator) are planned. | Enables multi-user conflict-free sync, offline edit queuing, and live cursors/avatars with low RAM overhead. |
 
 ---
 
@@ -24,7 +24,7 @@ Each architecture diagram lives on its own lightweight page so GitHub renders ev
 | Diagram | Focus | Page |
 | --- | --- | --- |
 | **2.1 Overall System Architecture** | Browser client (`public/`), Express 5 monolith (`server.js` + `src/`), and MySQL 8/MariaDB | [View Diagram](./diagrams/overall-system-architecture.md) |
-| **2.2 Component Architecture** | Mapping from HTML pages, shared helpers, and 9 canvas modules to 9 backend modules | [View Diagram](./diagrams/component-architecture.md) |
+| **2.2 Component Architecture** | Mapping from HTML pages, shared helpers, `vendor/yjs.min.js`, and 11 canvas modules to 10 backend modules | [View Diagram](./diagrams/component-architecture.md) |
 | **2.3 Frontend Architecture** | Sequential classic `<script>` initialization on `public/board.html` without a bundler | [View Diagram](./diagrams/frontend-architecture.md) |
 | **2.4 Backend Architecture** | Feature module boundaries (`routes → controller → validation → service → model → pool`) | [View Diagram](./diagrams/backend-architecture.md) |
 | **2.5 Module Dependency** | Import graph from `server.js` through middleware, utilities, constants, and `pool.js` | [View Diagram](./diagrams/module-dependency.md) |
@@ -45,6 +45,10 @@ Each architecture diagram lives on its own lightweight page so GitHub renders ev
 | **`ON DELETE SET NULL` on `user_audit_logs.board_id`** | Deleted boards remain visible in a user's private audit history | `boardName` becomes `null` after deletion (`details` retains the name) |
 | **`parseJsonArray()` helper** | MariaDB returns `JSON` columns as strings while MySQL 8 may return parsed arrays | Minor normalization overhead on template read |
 | **Pool `connectionLimit: 5`** | Keeps DB memory usage low on free/low-RAM tiers | Raise if traffic outgrows single-instance concurrency |
+| **Self-hosted `vendor/yjs.min.js`** | Ships browser Yjs CRDT (`91.9 KB` IIFE) locally with zero runtime CDN dependency or frontend build step | Re-bundle with `esbuild` when upgrading the `yjs` package |
+| **Ephemeral in-memory presence** | Tracks cursors, active tools, and avatars per `connectionId` without DB writes or exposing emails/tokens | Resets on server restart |
+| **Debounced MySQL flush (`180ms`) & idle eviction (`15s`)** | Batches rapid CRDT deltas into transactional `ON DUPLICATE KEY` flushes and reclaims empty `Y.Doc` rooms | Small write-behind window before DB commit (flushed on room drain and `SIGINT`/`SIGTERM`) |
+| **Per-user `Y.UndoManager` local-origin isolation** | Ensures `Ctrl+Z` / `Ctrl+Y` reverts only the local user's edits without undoing remote collaborators' strokes | Separate undo stack per browser tab rather than global server history |
 
 ---
 
@@ -52,4 +56,5 @@ Each architecture diagram lives on its own lightweight page so GitHub renders ev
 
 - **M1 — Workspaces, Auth, Roles & Sharing (Complete):** Salted `scrypt` + SHA-256 sessions, safe `?next=` redirects, workspaces CRUD, dynamic MySQL templates, per-board RBAC, Access Denied guard, Share modal & expiring `/share/:token` links, `activity_logs` + private `user_audit_logs`, env-gated eval hook.
 - **M2 — Canvas 2D, 7 Object Types & Styling (Complete):** Viewport-culled HiDPI Canvas, pan/zoom, 7 object types (`sticky`, `rect`, `ellipse`, `halfcircle`, `text`, signed `connector`, `frame`), multi-select, move/resize/rotate/endpoint handles, colors & board backgrounds, 5 fonts with bold/italic/alignment, atomic frame+children mirroring, persistent `z_index` layering + hidden-object picker, transactional batch mutations, 50-step Undo/Redo.
-- **M3–M6 (Planned):** M3 Realtime `ws` + `yjs` CRDT sync & presence; M4 Snapshots & version history; M5 Threaded comments & `@mentions`; M6 Async AI facilitator & PNG/SVG/PDF exports.
+- **M3 — Real-Time Collaboration, CRDT Sync & Presence (Complete):** Same-port `ws` WebSocket gateway (`/ws/boards/:boardId`) with SHA-256 session & RBAC upgrade auth, lazy `Y.Doc` board rooms seeded from MySQL, server-side CRDT RBAC (incl. owner-only `meta.name` guard) & `sanitizeCrdtObject`, debounced `180ms` transactional flush & `15s` idle room eviction, REST→CRDT broadcast bridge, self-hosted `public/js/vendor/yjs.min.js` browser bundle, offline queue + reconnect flush, local-origin `Y.UndoManager`, and ephemeral live presence avatars & world-space cursors (`realtime.presence.js`, `public/js/board/presence.js`).
+- **M4–M6 (Planned):** M4 Snapshots & version history; M5 Threaded comments & `@mentions`; M6 Async AI facilitator & PNG/SVG/PDF exports.

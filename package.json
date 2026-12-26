@@ -10,13 +10,15 @@
     "test": "node tests/run-all.mjs",
     "test:all": "node tests/run-all.mjs",
     "test:smoke": "node --test --test-reporter=spec tests/unit.test.js",
-    "test:qa": "node --test --test-reporter=spec tests/unit/auth.test.js tests/unit/validation.test.js tests/unit/business-logic.test.js tests/unit/client-modules.test.js tests/integration/database.test.js",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/constants/board.constants.js --test-coverage-include=src/middleware/auth.middleware.js --test-coverage-include=src/utils/crypto.js --test-coverage-include=src/utils/validation.js --test-coverage-include=src/utils/board-geometry.js --test-coverage-include=src/utils/format.js tests/unit/auth.test.js tests/unit/validation.test.js tests/unit/business-logic.test.js tests/unit/client-modules.test.js tests/integration/database.test.js",
+    "test:qa": "node --test --test-reporter=spec tests/unit/auth.test.js tests/unit/validation.test.js tests/unit/business-logic.test.js tests/unit/client-modules.test.js tests/unit/realtime-gateway.test.js tests/unit/realtime-crdt.test.js tests/unit/realtime-client.test.js tests/unit/realtime-presence.test.js tests/integration/database.test.js",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/constants/board.constants.js --test-coverage-include=src/middleware/auth.middleware.js --test-coverage-include=src/modules/realtime/realtime.auth.js --test-coverage-include=src/modules/realtime/realtime.presence.js --test-coverage-include=src/modules/realtime/realtime.sync.js --test-coverage-include=src/utils/crypto.js --test-coverage-include=src/utils/validation.js --test-coverage-include=src/utils/board-geometry.js --test-coverage-include=src/utils/format.js tests/unit/auth.test.js tests/unit/validation.test.js tests/unit/business-logic.test.js tests/unit/client-modules.test.js tests/unit/realtime-gateway.test.js tests/unit/realtime-crdt.test.js tests/unit/realtime-client.test.js tests/unit/realtime-presence.test.js tests/integration/database.test.js",
     "test:api": "node --test --test-reporter=spec tests/api-rbac.test.js"
   },
   "dependencies": {
     "dotenv": "^17.0.0",
     "express": "^5.1.0",
-    "mysql2": "^3.14.0"
+    "mysql2": "^3.14.0",
+    "ws": "^8.18.0",
+    "yjs": "^13.6.27"
   }
 }

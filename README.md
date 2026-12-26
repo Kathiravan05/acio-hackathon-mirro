@@ -4,21 +4,22 @@ A lightweight, production-minded collaborative whiteboard built with **HTML5 + C
 
 ---
 
-## Key Features (Milestones M1 & M2 Complete)
+## Key Features (Milestones M1, M2 & M3 Complete)
 
 - **Auth & Sessions:** Salted `scrypt` passwords, SHA-256 hashed 256-bit Bearer tokens, safe `?next=` redirects, and anti-flash page guards.
 - **Workspaces & Boards Hub:** Auto-provisioned `Personal` workspace, workspace CRUD with safe board fallback on delete, private workspace name masking, dynamic MySQL templates (`is_active`), one-click blank board creation (`Untitled - <date time>`), search, and **Shared with me** filter.
 - **Per-Board RBAC & Sharing:** `owner > editor > commenter > viewer` server-side enforcement, collaborator invites by email, expiring `/share/:token` links, `Shared by` attribution, and a generic Access Denied board view.
 - **Canvas 2D Engine (M2):** Viewport-culled HiDPI Canvas supporting **7 object types** (`sticky`, `rect`, `ellipse`, `halfcircle`, `text`, signed `connector`, `frame`), pan/zoom, marquee multi-select, move/resize/rotate/endpoint drag, colors & board canvas backgrounds, 5 fonts with bold/italic/alignment, atomic frame+children mirroring, persistent `z_index` layers with hidden-object picker, transactional batch updates, and 50-step Undo/Redo.
+- **Realtime Collaboration & Presence (M3):** Authenticated `/ws/boards/:boardId` WebSocket gateway with server-side RBAC, lazy per-board **Yjs CRDT** rooms with debounced transactional MySQL flush, REST-to-Yjs live propagation, self-hosted browser Yjs bundle (`public/js/vendor/yjs.min.js`) with offline delta queue & reconnect flush, per-user isolated `Y.UndoManager`, topbar collaborator avatar stack (deduplicated across tabs), and live world-space remote cursors with throttled pointer broadcast.
 - **Auditability:** Shared per-board activity feed (`activity_logs`), private per-user audit history (`user_audit_logs`), and an env-gated eval hook (`POST /api/eval/session`).
-- **Roadmap:** M3 (Realtime `ws` + `yjs` CRDT sync & presence), M4 (Snapshots & history), M5 (Comments & `@mentions`), M6 (Async AI Facilitator & exports).
+- **Roadmap:** M4 (Snapshots & history), M5 (Comments & `@mentions`), M6 (Async AI Facilitator & exports).
 
 ---
 
 ## Technology Stack
 
-- **Frontend:** Plain HTML5, modular CSS3, Vanilla JavaScript (HiDPI Canvas 2D, `sessionStorage` auth)
-- **Backend:** Node.js 22 (`"type": "module"`), Express 5.1 (`dotenv`, `express`, `mysql2`)
+- **Frontend:** Plain HTML5, modular CSS3, Vanilla JavaScript (HiDPI Canvas 2D, `sessionStorage` auth, bundled Yjs CRDT)
+- **Backend:** Node.js 22 (`"type": "module"`), Express 5.1 (`dotenv`, `express`, `mysql2`, `ws`, `yjs`)
 - **Database:** MySQL 8+ / MariaDB 10.6+ (11 normalized tables defined in `sql/schema.sql`)
 - **Testing:** Built-in `node --test`, `node:vm`, `module.registerHooks`, and `--experimental-test-coverage`
 
@@ -50,11 +51,11 @@ acio-hackathon-mirro/
 │   ├── database/                  # mysql2 connection pool (connectionLimit: 5)
 │   ├── middleware/                # asyncHandler, requireAuth, requireBoardRole, errorMiddleware
 │   ├── utils/                     # Pure crypto, validation, geometry/mirror/layer math, formatting, logger
-│   └── modules/                   # health, authentication, workspaces, templates, boards, objects, sharing, logs, eval
+│   └── modules/                   # health, authentication, workspaces, templates, boards, objects, sharing, logs, eval, realtime
 ├── public/
 │   ├── *.html                     # login, signup, dashboard, board, share
 │   ├── css/                       # base/, pages/, board/
-│   └── js/                        # core/, components/, pages/, board/ (9 Canvas modules)
+│   └── js/                        # core/, components/, pages/, vendor/ (yjs.min.js), board/ (11 Canvas & sync/presence modules)
 ├── tests/
 │   ├── setup/test-setup.js        # Mock req/res, pool loader hook, node:vm browser loader
 │   ├── unit/                      # auth, validation, business-logic, client-modules

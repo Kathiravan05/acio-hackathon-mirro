@@ -203,4 +203,27 @@ describe('Whiteboard Behavior, Layers & Mirroring Checks', () => {
     assert.deepEqual(findHiddenObjectGroups(objs), []);
     reportCase('TC_BL_013', 'Hidden Objects', 'Rescued object clears hidden badge', 'hiddenCount=0');
   });
+
+  test('TC_BL_014 | Geometry and mirror helpers guard null inputs, nested frames, and vertical connector children', () => {
+    assert.deepEqual(getObjectBounds(null), { minX: 0, minY: 0, maxX: 0, maxY: 0 });
+    assert.equal(getLayerTier(null), 'shape');
+    assert.deepEqual(computeLayerOrder(null, null, 'front'), []);
+    assert.deepEqual(getObjectsInFrontToBackOrder(null), []);
+    assert.deepEqual(computeMirrorUpdates(null, null, 'x'), []);
+    assert.deepEqual(computeMirrorUpdates([{ id: 'r1', type: 'rect' }], ['missing'], 'x'), []);
+
+    const nestedBoard = [
+      { id: 'outer', type: 'frame', x: 0, y: 0, w: 400, h: 400, rotation: 0 },
+      { id: 'inner', type: 'frame', x: 20, y: 20, w: 100, h: 100, rotation: 0 },
+      { id: 'childConn', type: 'connector', x: 50, y: 60, w: 80, h: 40 },
+      { id: 'outside', type: 'sticky', x: 900, y: 900, w: 100, h: 100, rotation: 0 },
+    ];
+    const patches = computeMirrorUpdates(nestedBoard, ['outer', 'inner', 'outside'], 'y');
+    const byId = Object.fromEntries(patches.map((p) => [p.id, p]));
+    assert.equal(byId.outer.flipY, true);
+    assert.equal(byId.inner.flipY, true);
+    assert.equal(byId.childConn.h, -40);
+    assert.equal(byId.outside.flipY, true);
+    reportCase('TC_BL_014', 'Geometry + Mirror', 'Null guards, nested frame skip & child connector Y-mirror', `patches=${patches.length}`);
+  });
 });

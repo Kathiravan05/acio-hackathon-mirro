@@ -17,6 +17,9 @@ const REPORTS_DIR = path.join(ROOT_DIR, 'tests', 'reports');
 const COVERAGE_INCLUDES = [
   'src/constants/board.constants.js',
   'src/middleware/auth.middleware.js',
+  'src/modules/realtime/realtime.auth.js',
+  'src/modules/realtime/realtime.presence.js',
+  'src/modules/realtime/realtime.sync.js',
   'src/utils/crypto.js',
   'src/utils/validation.js',
   'src/utils/board-geometry.js',
@@ -394,6 +397,10 @@ async function main() {
       'tests/unit/validation.test.js',
       'tests/unit/business-logic.test.js',
       'tests/unit/client-modules.test.js',
+      'tests/unit/realtime-gateway.test.js',
+      'tests/unit/realtime-crdt.test.js',
+      'tests/unit/realtime-client.test.js',
+      'tests/unit/realtime-presence.test.js',
       'tests/integration/database.test.js',
     ],
     { withCoverage: true },
@@ -453,8 +460,8 @@ async function main() {
       set1Items,
     ),
     summarize(
-      'Set 2 — Accounts, Input Safety, Geometry & Browser Undo Checks (47 Checks)',
-      'Verifies login security, permission middleware, input sanitization, layer ordering, and browser Undo/Redo.',
+      `Set 2 — Accounts, Input Safety, Geometry, Realtime CRDT & Presence Checks (${set2Items.length} Checks)`,
+      'Verifies login security, permission middleware, input sanitization, layer ordering, Yjs CRDT sync, browser Undo/Redo, and live presence avatars/cursors.',
       set2Items,
     ),
     summarize(

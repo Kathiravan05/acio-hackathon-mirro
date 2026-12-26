@@ -4,13 +4,17 @@ Every domain module inside `src/modules/<feature>/` separates HTTP routing, cont
 
 ```mermaid
 flowchart TD
-  Req(["HTTP Request"]) --> App["src/app.js<br/>(1MB JSON parser + static public/)"]
-  App --> Routes["*.routes.js<br/>(Endpoints + requireAuth / requireBoardRole + asyncHandler)"]
+  Req(["HTTP / WS Request"]) --> Server["server.js<br/>(http.createServer)"]
+  Server -->|"HTTP /api/*"| App["src/app.js<br/>(1MB JSON parser + static public/)"]
+  Server -->|"WS /ws/boards/:boardId"| WS["src/modules/realtime/<br/>(WS Auth + Y.Doc Rooms + Presence)"]
+  App --> Routes["*.routes.js<br/>(Endpoints + requireAuth / requireBoardRole)"]
   Routes --> Controller["*.controller.js<br/>(Extract req params/body/user, send JSON)"]
   Controller --> Validation["*.validation.js + utils/validation.js<br/>(Sanitize, clamp, whitelist)"]
   Controller --> Service["*.service.js<br/>(Business rules, transactions, logging)"]
   Service --> Model["*.model.js<br/>(Parameterized SQL queries)"]
-  Model --> Pool["src/database/pool.js<br/>(mysql2 connectionLimit: 5)"]
+  Service -.->|"applyRestMutation<br/>(boards/objects)"| WS
+  WS --> Pool["src/database/pool.js<br/>(mysql2 connectionLimit: 5)"]
+  Model --> Pool
   Routes -.->|"Unhandled rejected Promise"| ErrMW["src/middleware/error.middleware.js<br/>(500 JSON)"]
 ```
 

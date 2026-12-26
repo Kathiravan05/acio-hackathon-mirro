@@ -245,4 +245,19 @@ describe('Authentication & Board Permission Checks', () => {
       console.error = origErr;
     }
   });
+
+  test('TC_AUTH_015 | Edge guards handle unknown role comparisons, key length mismatch, and missing boardId param', async () => {
+    assert.equal(hasBoardRole('unknown_role', 'another_unknown'), false);
+    assert.equal(await verifyPassword('pw', null), false);
+    assert.equal(await verifyPassword('pw', '00112233445566778899aabbccddeeff:deadbeef'), false);
+
+    mockPoolController.onExecute(async () => [[], []]);
+    const mw = requireBoardRole('editor');
+    const res = createMockRes();
+    const next = createMockNext();
+    await mw({ params: {}, user: { id: 'u_1' } }, res, next);
+    assert.equal(res.statusCode, 403);
+    assert.equal(next.called(), false);
+    reportCase('TC_AUTH_015', 'Auth + Middleware', 'Unknown roles, scrypt key mismatch & empty boardId fallback', 'mismatch=false, status=403');
+  });
 });

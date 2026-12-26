@@ -6,7 +6,7 @@ Overview of Mirro's test pyramid, tooling choices, mocking architecture, coverag
 
 ## 1. Testing Framework Choice & Rationale
 
-Mirro is an ESM zero-build application sized for **256 MB RAM** cloud hosting with only three runtime packages (`dotenv`, `express`, `mysql2`). Adding Jest, Babel, and jsdom would inflate install weight and duplicate capabilities already built into **Node.js 22**:
+Mirro is an ESM zero-build application sized for **256 MB RAM** cloud hosting with five runtime packages (`dotenv`, `express`, `mysql2`, `ws`, `yjs`). Adding Jest, Babel, and jsdom would inflate install weight and duplicate capabilities already built into **Node.js 22**:
 
 - **Runner:** Node 22 built-in `node:test` (`describe`, `test`, `beforeEach`)
 - **Assertions:** `node:assert/strict`
@@ -23,10 +23,14 @@ tests/
 ├── setup/
 │   └── test-setup.js              # Mock Express req/res/next, pool loader hook, node:vm loader
 ├── unit/
-│   ├── auth.test.js               # TC_AUTH_001..014 (crypto, RBAC rank, requireAuth, requireBoardRole)
+│   ├── auth.test.js               # TC_AUTH_001..015 (crypto, RBAC rank, requireAuth, requireBoardRole)
 │   ├── validation.test.js         # TC_VAL_001..012 (types, fonts, clamping, hex XSS defense, JSON)
-│   ├── business-logic.test.js     # TC_BL_001..013 (IDs, bounds, layers, frame mirrors, hidden objects)
-│   └── client-modules.test.js     # TC_CLIENT_001..008 (public/js/core/undo.js + public/js/core/api.js)
+│   ├── business-logic.test.js     # TC_BL_001..014 (IDs, bounds, layers, frame mirrors, hidden objects)
+│   ├── client-modules.test.js     # TC_CLIENT_001..008 (public/js/core/undo.js + public/js/core/api.js)
+│   ├── realtime-gateway.test.js   # TC_WS_001..007 (WS path/token auth, 401/403/404, keepalive, cleanup)
+│   ├── realtime-crdt.test.js      # TC_CRDT_001..008 + TC_SHARE_001 (sanitizer, room, merge, RBAC, DB flush, share links)
+│   ├── realtime-client.test.js    # TC_CLIENT_RT_001..006 (yjs.min.js sync, clock/undo, offline queue, batch, live access)
+│   └── realtime-presence.test.js  # TC_PRES_001..007 (presence sanitizer, WS cursor/selection/drag relay, badges, expiry)
 ├── integration/
 │   └── database.test.js           # TC_DB_001..008 (schema.sql, FKs, templates, pool, eval gate, SQLi audit)
 ├── reports/
@@ -40,9 +44,9 @@ tests/
 ```
 
 ### Strategy by Layer
-1. **Unit Testing (`tests/unit/`):** Tests deterministic business rules (`src/utils/*`, `src/constants/*`), auth/RBAC middleware (`src/middleware/auth.middleware.js`) with mocked MySQL responses, and pure frontend helpers (`public/js/core/api.js`, `undo.js`) in `node:vm`.
+1. **Unit Testing (`tests/unit/`):** Tests deterministic business rules (`src/utils/*`, `src/constants/*`), auth/RBAC middleware (`src/middleware/auth.middleware.js`) with mocked MySQL responses, pure frontend helpers (`public/js/core/api.js`, `undo.js`), and M3 realtime modules (`realtime-gateway`, `realtime-crdt`, `realtime-client`, `realtime-presence`) via ephemeral loopback WebSockets and `node:vm`.
 2. **Integration & Contract Auditing (`tests/integration/`):** Validates `sql/schema.sql` against runtime expectations (all 11 tables, zero `ALTER TABLE`, foreign key rules, valid seed JSON) and statically audits `src/**/*.js` for parameterized SQL and env-gated eval hooks.
-3. **End-to-End API & RBAC Testing (`tests/api-rbac.test.js`):** Provisions 4 real role sessions (`owner`, `editor`, `commenter`, `viewer`) via `POST /api/eval/session` against a live Express + MySQL instance and exercises positive and negative flows for all M1 & M2 endpoints.
+3. **End-to-End API & RBAC Testing (`tests/api-rbac.test.js`):** Provisions 4 real role sessions (`owner`, `editor`, `commenter`, `viewer`) via `POST /api/eval/session` against a live Express + MySQL instance and exercises positive and negative flows for REST endpoints.
 
 ---
 
@@ -53,6 +57,11 @@ Every automated QA test follows `<TC>_<AREA>_<NNN>`:
 - `TC_VAL_*`: Allowlists, coordinate/size/rotation/font/z-index sanitization, CSS/XSS color guards
 - `TC_BL_*`: IDs, untitled naming, AABB bounds, layer ordering, atomic frame mirrors, hidden-object grouping
 - `TC_CLIENT_*`: Browser `UndoManager` and `apiRequest` client helpers
+- `TC_WS_*`: WebSocket upgrade auth, RBAC rejections (`401`/`403`/`404`), keepalive, and room cleanup
+- `TC_CRDT_*`: Yjs sanitizer, lazy room seeding/eviction, concurrent merges, CRDT RBAC, live role changes/revocation, MySQL flush, and REST bridge
+- `TC_SHARE_*`: Share-link role updates and live room access notifications
+- `TC_CLIENT_RT_*`: Browser `yjs.min.js` + `realtime-sync.js` sync, clock-gap & per-user undo isolation, offline queue, atomic batches, and live access handling
+- `TC_PRES_*`: Presence cursor/tool/object-selection/live-drag sanitization, WS presence relay, Canvas badges, multi-tab avatar deduplication, and stale cursor expiry
 - `TC_DB_*`: Schema contract, seed templates, pool config, security audits
 - `TC_API_*`: Live multi-role API + MySQL flows
 
@@ -68,13 +77,13 @@ Every automated QA test follows `<TC>_<AREA>_<NNN>`:
 
 ## 5. Coverage & Execution Summary
 
-Latest verified execution via **`npm test`**:
-- **Offline Checks:** **76 / 76 PASS** (`21` Set 1 + `47` Set 2 + `8` Set 3)
-- **Live API & RBAC Suite (Set 4):** **9 feature groups** (runs automatically when Express + MySQL + `ENABLE_EVAL_HOOKS=true` are active; cleanly marked `Skipped` offline)
-- **Saved Reports:** **`tests/reports/test-report.html`** and **`tests/reports/test-report.md`**
-- **Core Module Code Coverage:**
+Latest verified offline execution (`npm run test:smoke` + `npm run test:coverage`):
+- **Offline Checks:** **107 / 107 PASS** (`21` Set 1 + `78` Set 2 + `8` Set 3; `86/86` verified in `npm run test:coverage`)
+- **Live API & RBAC Suite (Set 4):** **9 feature groups** (runs automatically when Express + MySQL + `ENABLE_EVAL_HOOKS=true` are active; cleanly skipped offline)
+- **Saved Reports:** Generated by `npm test` (`tests/reports/test-report.html` and `tests/reports/test-report.md`) across all **116** checks.
+- **Core Module Code Coverage (9 covered files):**
   - **Line coverage:** **100.00%**
-  - **Branch coverage:** **93.77%**
+  - **Branch coverage:** **97.96%**
   - **Function coverage:** **100.00%**
 
 See [Unit Testing Execution Guide](./unit-testing-guide.md) for step-by-step commands, troubleshooting, and examples for adding new tests.

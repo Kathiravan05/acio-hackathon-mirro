@@ -21,6 +21,7 @@ import {
 import { formatUntitledBoardName } from '../../utils/format.js';
 import { logActivity, logUserAudit } from '../../utils/logger.js';
 import { ensureDefaultWorkspace } from '../workspaces/workspace.service.js';
+import { defaultRoomManager } from '../realtime/realtime.rooms.js';
 import { findWorkspaceMembership } from '../workspaces/workspace.model.js';
 import { findActiveTemplateById } from '../templates/template.model.js';
 import {
@@ -190,6 +191,7 @@ export async function updateBoard(userId, boardId, payload) {
 
   if (oldName !== nextName) {
     await logActivity(boardId, userId, 'board.renamed', `Renamed board from "${oldName}" to "${nextName}"`);
+    defaultRoomManager.applyRestMutation(boardId, { metaPatch: { name: nextName } });
   }
   if (existing.workspaceId !== nextWorkspaceId) {
     await logActivity(
@@ -224,6 +226,7 @@ export async function updateBoardBackground(userId, boardId, rawBgInput) {
   const bgColor = normalizeColor(rawBg, '#F8FAFC');
   await updateBoardBackgroundColor(boardId, bgColor);
   await logActivity(boardId, userId, 'board.background', `Changed background color to ${bgColor}`);
+  defaultRoomManager.applyRestMutation(boardId, { metaPatch: { bgColor } });
   return { status: 200, body: { ok: true, bgColor } };
 }
 

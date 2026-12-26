@@ -108,7 +108,11 @@ export function registerMockDbHook() {
   registerHooks({
     resolve(specifier, context, nextResolve) {
       if (
-        (specifier === '../database/pool.js' || specifier === './database/pool.js')
+        (
+          specifier === '../database/pool.js'
+          || specifier === '../../database/pool.js'
+          || specifier === './database/pool.js'
+        )
         && context.parentURL
         && (
           context.parentURL.endsWith('/src/middleware/auth.middleware.js')

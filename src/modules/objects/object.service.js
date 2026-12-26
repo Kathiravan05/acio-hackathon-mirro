@@ -27,6 +27,7 @@ import {
 import { shortSnippet } from '../../utils/format.js';
 import { logActivity } from '../../utils/logger.js';
 import { touchBoardUpdatedAt } from '../boards/board.model.js';
+import { defaultRoomManager } from '../realtime/realtime.rooms.js';
 import { validateObjectStyleFields, validateBatchPayload } from './object.validation.js';
 import {
   listBoardObjects,
@@ -251,6 +252,7 @@ export async function createBoardObject(boardId, userId, body) {
     'object.added',
     snippet ? `Added ${label} "${snippet}"` : `Added ${label}`,
   );
+  defaultRoomManager.applyRestMutation(boardId, { upsertObjects: [object] });
 
   return { status: 201, body: { id, object } };
 }
@@ -409,6 +411,18 @@ export async function batchMutateBoardObjects(boardId, userId, body) {
     await logActivity(boardId, userId, 'object.updated', `Batch ${parts.join(', ')} objects`);
   }
 
+  if (updated > 0 || deleted > 0) {
+    const upsertObjects = [];
+    if (updated > 0) {
+      const latestObjects = await getBoardObjects(boardId);
+      const updatedIds = new Set(updates.map((u) => String(u?.id || '').trim()).filter(Boolean));
+      for (const obj of latestObjects) {
+        if (updatedIds.has(obj.id)) upsertObjects.push(obj);
+      }
+    }
+    defaultRoomManager.applyRestMutation(boardId, { upsertObjects, deleteIds });
+  }
+
   return { status: 200, body: { ok: true, updated, deleted } };
 }
 
@@ -458,6 +472,7 @@ export async function updateBoardObject(boardId, objectId, userId, body) {
     ? `Updated ${label}: ${changes.join(', ')}`
     : 'Updated board object';
   await logActivity(boardId, userId, 'object.updated', detail);
+  defaultRoomManager.applyRestMutation(boardId, { upsertObjects: [nextObj] });
 
   return { status: 200, body: { ok: true, object: nextObj } };
 }
@@ -486,6 +501,7 @@ export async function deleteBoardObject(boardId, objectId, userId) {
     'object.deleted',
     snippet ? `Deleted ${label} "${snippet}"` : `Deleted ${label}`,
   );
+  defaultRoomManager.applyRestMutation(boardId, { deleteIds: [objectId] });
 
   return { status: 200, body: { ok: true } };
 }

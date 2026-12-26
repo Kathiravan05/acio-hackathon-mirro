@@ -204,14 +204,14 @@ Complete REST and page-route specification derived directly from `src/app.js` an
 - **200 OK:** `{ "role": "owner", "members": [...], "shareLinks": [...] }`
 
 ### `POST /api/boards/:boardId/members`
-- **Purpose:** Invite an existing registered user by email or update their non-owner role (`editor`, `commenter`, `viewer`).
+- **Purpose:** Invite an existing registered user by email or update their non-owner role (`editor`, `commenter`, `viewer`), immediately updating any open WebSocket connections for that user (`access:updated` + `presence:role`).
 - **Auth:** `requireAuth` + `requireBoardRole('owner')`.
 - **Request Body:** `{ "email": "teammate@example.com", "role": "editor" }`
 - **200 OK:** `{ "members": [...] }`
 - **Errors:** `400` invalid email/role or attempting to change owner role, `404` unregistered email.
 
 ### `DELETE /api/boards/:boardId/members/:userId`
-- **Purpose:** Remove a non-owner collaborator from the board.
+- **Purpose:** Remove a non-owner collaborator from the board, immediately sending `access:revoked` and closing active WebSocket tabs for that user (code `4003`).
 - **Auth:** `requireAuth` + `requireBoardRole('owner')`.
 - **200 OK:** `{ "members": [...] }`
 - **Errors:** `400` cannot remove board owner, `404` member not found.
@@ -222,6 +222,13 @@ Complete REST and page-route specification derived directly from `src/app.js` an
 - **Request Body:** `{ "role": "viewer", "expiresInDays": 14 }`
 - **201 Created:** `{ "shareLink": { "token": "...", "role": "viewer", "expiresAt": 1799999999999 } }`
 - **Errors:** `400` invalid role.
+
+### `PATCH /api/boards/:boardId/share-links/:token`
+- **Purpose:** Update the access role (`editor`, `commenter`, or `viewer`) of an active, unexpired invite link without revoking or recreating its token.
+- **Auth:** `requireAuth` + `requireBoardRole('owner')`.
+- **Request Body:** `{ "role": "editor" }`
+- **200 OK:** `{ "shareLinks": [...] }`
+- **Errors:** `400` invalid role, `404` `{ "error": "Share link not found or has expired." }`.
 
 ### `DELETE /api/boards/:boardId/share-links/:token`
 - **Purpose:** Revoke an active invite link.
@@ -236,7 +243,7 @@ Complete REST and page-route specification derived directly from `src/app.js` an
 - **Errors:** `404` `{ "error": "This invite link is invalid or has expired." }`.
 
 ### `POST /api/share/:token/join`
-- **Purpose:** Add signed-in user to board (or upgrade their role without ever downgrading a higher existing role).
+- **Purpose:** Add signed-in user to board (or upgrade their role without ever downgrading a higher existing role, notifying open sockets live on upgrade).
 - **Auth:** `requireAuth`.
 - **200 OK:** `{ "boardId": "b_...", "role": "editor" }`
 - **Errors:** `404` invalid or expired link.
@@ -254,3 +261,44 @@ Complete REST and page-route specification derived directly from `src/app.js` an
 - **Purpose:** Return private account-wide audit logs strictly filtered to `req.user.id` (`limit` clamped `1..200`, default `50`).
 - **Auth:** `requireAuth`.
 - **200 OK:** `{ "logs": [{ "id": "aud_...", "boardId": "b_..." | null, "boardName": "..." | null, "action": "auth.login", "details": "Signed in", "createdAt": 1799999999999 }] }`
+
+---
+
+## 10. Real-Time WebSocket Gateway (`M3`)
+
+### `WS /ws/boards/:boardId`
+- **Purpose:** Upgrade an authenticated session onto a board collaboration socket sharing port `3000` with Express.
+- **Auth:** Session token via `Authorization: Bearer <token>` header or `?token=<token>` query parameter (validated against SHA-256 `sessions` + `board_members` role lookup before completing upgrade).
+- **Upgrade Errors:**
+  - `401 Unauthorized` — missing, unknown, or expired session token.
+  - `403 Forbidden` — signed-in user is not a member of `:boardId`.
+  - `404 Not Found` — invalid or non-board `/ws/*` path.
+  - `503 Service Unavailable` — board room reached `maxClientsPerBoard` (`64`).
+- **Initial Server Frame (`ws:connected`):**
+  ```json
+  {
+    "type": "ws:connected",
+    "connectionId": "ws_...",
+    "boardId": "b_...",
+    "role": "editor",
+    "canEdit": true,
+    "user": { "id": "u_...", "name": "Ava", "color": "#2563EB" },
+    "serverTime": 1799999999999
+  }
+  ```
+- **Keepalive:** Client `{ "type": "ping" }` receives `{ "type": "pong", "ts": ... }`; server also issues 30s WebSocket ping/pong heartbeats.
+- **CRDT Sync Frames:**
+  - Server → Client `yjs:sync`: `{ "type": "yjs:sync", "boardId": "b_...", "role": "editor", "state": "<base64 Yjs state>" }` sent immediately on join (or on `{ "type": "yjs:sync-request" }`).
+  - Client ↔ Server `yjs:update`: `{ "type": "yjs:update", "update": "<base64 Yjs delta>" }` — server verifies `role >= editor` (and `owner` for `meta.name`), applies CRDT merge, broadcasts delta to room peers, and schedules transactional MySQL flush (`180ms` debounce + immediate flush on room drain).
+  - Server → Client `ws:error`: `{ "type": "ws:error", "code": "FORBIDDEN" | "INVALID_UPDATE" | "SYNC_ERROR", "error": "..." }`.
+- **Presence Frames (ephemeral, in-memory only — never includes emails or tokens):**
+  - Server → Client `presence:state`: `{ "type": "presence:state", "boardId": "b_...", "selfConnectionId": "ws_...", "users": [{ "connectionId": "ws_...", "userId": "u_...", "name": "Ava", "color": "#2563EB", "role": "editor", "tool": "select", "cursor": { "x": 120, "y": 80 } | null, "selectedIds": ["obj_1"], "editingId": "obj_1" | null, "transforms": [], "lastActive": 1799999999999 }] }` sent immediately after `ws:connected`.
+  - Server → Room Peers `presence:join`: `{ "type": "presence:join", "boardId": "b_...", "user": { ...presenceEntry } }` broadcast when a collaborator connects.
+  - Client → Server `presence:cursor`: `{ "type": "presence:cursor", "cursor": { "x": 420, "y": 180 } | null, "tool": "sticky" }` — client throttles emits to `35ms`; server clamps coordinates to `[-100000, 100000]`, allowlists `tool` (9 tools, defaulting to `select`), and broadcasts `{ "type": "presence:cursor", "connectionId": "ws_...", "userId": "u_...", "cursor": ..., "tool": ..., "updatedAt": ... }` to peers.
+  - Client → Server `presence:selection`: `{ "type": "presence:selection", "selectedIds": ["obj_1"], "editingId": "obj_1" | null }` — emitted when selection or inline text editing starts/ends; server enforces `role >= editor` (forcing `[], null` for viewers), sanitizes/caps up to `50` object IDs, and broadcasts to peers so Canvas 2D draws color-coded dashed/solid outlines and `Name` / `Name · editing` badges.
+  - Client → Server `presence:transform`: `{ "type": "presence:transform", "patches": [{ "id": "obj_1", "x": 240, "y": 160, "w": 220, "h": 180, "rotation": 0 }] }` — emitted every `32ms` while moving, resizing, or rotating objects and cleared (`patches: []`) right after final Yjs commit on release; server enforces `role >= editor` (forcing `[]` for viewers), sanitizes coordinates/rotations, and relays to peers so dragged objects move smoothly before mouse release.
+  - Server → Room Peers `presence:role`: `{ "type": "presence:role", "userId": "u_...", "role": "editor" }` broadcast when a connected collaborator's role changes so avatar tooltips update live (and active selection/transform visuals clear immediately on downgrade to `viewer`).
+  - Server → Room Peers `presence:leave`: `{ "type": "presence:leave", "boardId": "b_...", "connectionId": "ws_...", "userId": "u_..." }` broadcast on disconnect. Clients fade out idle remote cursors after `15s` and deduplicate multi-tab avatar badges per `userId`.
+- **Live Access Control Frames:**
+  - Server → Target User `access:updated`: `{ "type": "access:updated", "boardId": "b_...", "role": "editor", "canEdit": true }` sent when the owner changes their role (or on link upgrade), immediately updating `ws.clientMeta.role` and toggling edit tools in open tabs without refresh.
+  - Server → Target User `access:revoked`: `{ "type": "access:revoked", "boardId": "b_...", "reason": "Your access to this board was removed." }` followed by WebSocket close `4003` (stops auto-reconnect and reveals Access Denied UI).

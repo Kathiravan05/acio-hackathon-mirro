@@ -9,6 +9,7 @@ Every diagram below has its own dedicated page (**1 topic, 1 diagram per page**)
 | 2.2 | Activity | Login & Safe Redirect Flow | [View Diagram](./diagrams/login-redirect-flow.md) |
 | 3.1 | Sequence | Canvas Object Creation & Rendering | [View Diagram](./diagrams/canvas-object-creation-sequence.md) |
 | 3.2 | Sequence | Share Link Creation & Collaborator Join | [View Diagram](./diagrams/share-link-join-sequence.md) |
+| 3.3 | Sequence | Real-Time CRDT Sync, Persistence & Live Presence (M3) | [View Diagram](./diagrams/crdt-realtime-sync-sequence.md) |
 | 4 | Class / Module | Module & Class Responsibility Diagram | [View Diagram](./diagrams/module-class-responsibility.md) |
 | 5 | Component | Frontend Canvas Module Interaction | [View Diagram](./diagrams/frontend-canvas-interaction.md) |
 | 6.1 | State | Board Access & Session Lifecycle | [View Diagram](./diagrams/board-access-session-state.md) |

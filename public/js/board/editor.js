@@ -37,6 +37,7 @@ function openInlineEditor(obj) {
   positionInlineEditor();
   inlineEditor.focus();
   inlineEditor.select();
+  if (typeof emitPresenceSelection === 'function') emitPresenceSelection();
   scheduleRender();
 }
 
@@ -51,6 +52,7 @@ async function closeInlineEditor(save = true) {
   }
   editingId = null;
   inlineEditor.hidden = true;
+  if (typeof emitPresenceSelection === 'function') emitPresenceSelection();
   scheduleRender();
 
   if (!save || !obj || before === after) return;

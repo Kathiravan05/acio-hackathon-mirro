@@ -29,6 +29,7 @@
         readonly
       />
       <span id="roleBadge" class="role-badge"></span>
+      <span id="syncStatusBadge" class="sync-badge sync-connecting" hidden>Connecting...</span>
     </div>
 
     <div class="topbar-right">
@@ -45,6 +46,7 @@
           </label>
         </div>
       </div>
+      <div id="presenceStack" class="presence-stack" aria-label="Active collaborators" hidden></div>
       <button type="button" id="layersBtn" class="btn-tool" title="Show/hide layers panel (find hidden objects)">Layers<span id="layersHiddenBadge" class="layers-badge" hidden>0</span></button>
       <button type="button" id="undoBtn" class="btn-tool" title="Undo (Ctrl+Z)" disabled>↩ Undo</button>
       <button type="button" id="redoBtn" class="btn-tool" title="Redo (Ctrl+Y)" disabled>↪ Redo</button>
@@ -226,10 +228,13 @@
   <script src="/js/core/undo.js"></script>
   <script src="/js/components/share.js"></script>
   <script src="/js/components/logs.js"></script>
+  <script src="/js/vendor/yjs.min.js"></script>
   <script src="/js/board/state.js"></script>
   <script src="/js/board/geometry.js"></script>
   <script src="/js/board/renderer.js"></script>
   <script src="/js/board/hit-testing.js"></script>
+  <script src="/js/board/realtime-sync.js"></script>
+  <script src="/js/board/presence.js"></script>
   <script src="/js/board/api-sync.js"></script>
   <script src="/js/board/layers-stack.js"></script>
   <script src="/js/board/editor.js"></script>
