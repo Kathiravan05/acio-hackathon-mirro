@@ -1,6 +1,6 @@
 # Module Dependency Diagram
 
-Detailed import and dependency graph covering `server.js`, `src/app.js`, middleware, all 9 backend feature modules, the M3 realtime CRDT/WebSocket subsystem, shared infrastructure/utilities, and the frontend `public/js/` modules.
+Detailed import and dependency graph covering `server.js`, `src/app.js`, middleware, all 10 HTTP feature modules (incl. M4 `history`), the M3 realtime CRDT/WebSocket subsystem, shared infrastructure/utilities, and the frontend `public/js/` modules.
 
 > Split into focused diagrams so each graph renders at a readable scale instead of shrinking horizontally.
 
@@ -21,7 +21,8 @@ flowchart TB
     direction TB
     HealthR["health"] ~~~ AuthR["authentication"] ~~~ WsR["workspaces"]
     TplR["templates"] ~~~ BoardR["boards"] ~~~ ObjR["objects"]
-    ShareR["sharing"] ~~~ LogR["logs"] ~~~ EvalR["eval (env-gated)"]
+    ShareR["sharing"] ~~~ LogR["logs"] ~~~ HistR["history (M4)"]
+    EvalR["eval (env-gated)"]
   end
 
   subgraph Realtime["M3 Realtime Subsystem (src/modules/realtime/)"]
@@ -39,33 +40,30 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  AuthS["auth.service.js"]
-  WsS["workspace.service.js"]
-  WsM["workspace.model.js"]
-  TplM["template.model.js"]
-  BoardS["board.service.js"]
-  BoardM["board.model.js"]
-  ObjS["object.service.js"]
-  ObjM["object.model.js"]
-  ShareS["share.service.js"]
-  RtRooms["realtime.rooms.js"]
-  RtSync["realtime.sync.js"]
+  AuthS["auth.service"] --> WsS["workspace.service"]
+  AuthS --> BoardM["board.model"]
 
-  AuthS --> WsS
-  AuthS --> BoardM
+  BoardS["board.service"] --> WsS
+  BoardS --> WsM["workspace.model"]
+  BoardS --> TplM["template.model"]
+  BoardS -->|"applyRestMutation"| RtRooms["realtime.rooms"]
 
-  BoardS --> WsS
-  BoardS --> WsM
-  BoardS --> TplM
-  BoardS -->|"applyRestMutation"| RtRooms
-
-  ObjS --> BoardM
+  ObjS["object.service"] --> BoardM
   ObjS -->|"applyRestMutation"| RtRooms
+  ShareS["share.service"] -->|"notifyAccessChange"| RtRooms
+```
 
-  ShareS -->|"notifyAccessChange"| RtRooms
+## 1B-2. M4 History ↔ Realtime Dependencies
 
+```mermaid
+flowchart TB
+  HistS["history.service (M4)"] --> HistM["history.model (M4)"]
+  HistS -->|"compact / replace"| RtRooms["realtime.rooms"]
+  HistS -->|"seedRoomDocFromDb"| RtSync["realtime.sync"]
   RtRooms --> RtSync
-  RtSync -->|"listBoardObjects"| ObjM
+  RtRooms -->|"append / compact"| HistM
+  RtSync -->|"listBoardObjects"| ObjM["object.model"]
+  RtSync -->|"snapshot / deltas"| HistM
 ```
 
 ## 1C. Shared Infrastructure & Utilities
@@ -117,8 +115,9 @@ flowchart LR
 | `objects/` | `routes`, `controller`, `service`, `validation`, `model` | `auth.middleware`, `async-handler`, `pool`, `constants`, `crypto`, `validation`, `format`, `logger` | `board.model.js`, `realtime.rooms.js` |
 | `sharing/` | `routes`, `controller`, `service`, `model` | `auth.middleware`, `async-handler`, `pool`, `constants`, `crypto`, `logger` | `realtime.rooms.js` |
 | `logs/` | `routes`, `controller`, `model` | `auth.middleware`, `async-handler`, `pool` | — |
+| `history/` | `routes`, `controller`, `service`, `model` | `auth.middleware`, `async-handler`, `pool`, `crypto`, `validation`, `logger` | `realtime.rooms.js`, `realtime.sync.js` |
 | `eval/` | `routes`, `controller`, `service` | `async-handler`, `pool`, `env`, `crypto` | — |
-| `realtime/` | `gateway`, `auth`, `presence`, `rooms`, `sync` | `pool`, `constants`, `crypto`, `validation`, `format`, `logger` | `object.model.js` |
+| `realtime/` | `gateway`, `auth`, `presence`, `rooms`, `sync` | `pool`, `constants`, `crypto`, `validation`, `format`, `logger` | `object.model.js`, `history.model.js` |
 
 ## 3. Frontend Script Dependencies (`public/js/`)
 
@@ -137,6 +136,7 @@ flowchart TB
     Undo["core/undo.js"]
     Confirm["components/confirm.js"]
     LogsUI["components/logs.js"]
+    HistUI["components/history.js (M4)"]
     ShareUI["components/share.js"]
     Yjs["vendor/yjs.min.js"]
   end
@@ -167,6 +167,7 @@ flowchart TB
   BoardPage --> Init
   BoardPage --> ShareUI
   BoardPage --> LogsUI
+  BoardPage --> HistUI
   BoardPage --> Confirm
 
   Init --> ApiSync

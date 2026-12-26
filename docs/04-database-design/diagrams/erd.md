@@ -1,12 +1,13 @@
-# Entity Relationship Diagram (ERD) — Full 11-Table Overview
+# Entity Relationship Diagram (ERD) — Full 14-Table Overview
 
-Left-to-right overview of all 11 tables in `sql/schema.sql`. For even larger close-up views by domain, see:
+Top-to-bottom overview of all 14 tables in `sql/schema.sql`. For even larger close-up views by domain, see:
 - [Accounts, Sessions & Workspaces ERD](./erd-accounts-workspaces.md)
 - [Boards, Canvas Objects, Sharing & Audit ERD](./erd-boards-canvas-audit.md)
+- [M4 Persistence & Version History ERD](./erd-persistence-history.md)
 
 ```mermaid
 erDiagram
-  direction LR
+  direction TB
   users ||--o{ sessions : "has"
   users ||--o{ workspaces : "owns"
   users ||--o{ workspace_members : "joins"
@@ -15,12 +16,16 @@ erDiagram
   users ||--o{ share_links : "creates"
   users ||--o{ activity_logs : "acts"
   users ||--o{ user_audit_logs : "audits"
+  users ||--o{ board_versions : "saves"
 
   workspaces ||--o{ workspace_members : "has"
   workspaces ||--o{ boards : "groups"
 
   boards ||--o{ board_members : "grants"
   boards ||--o{ board_objects : "contains"
+  boards ||--o| board_snapshots : "compacts"
+  boards ||--o{ board_updates : "deltas"
+  boards ||--o{ board_versions : "versions"
   boards ||--o{ share_links : "shares"
   boards ||--o{ activity_logs : "logs"
   boards ||--o{ user_audit_logs : "refs"
@@ -57,6 +62,20 @@ erDiagram
     varchar id PK
     varchar board_id FK
     varchar type
+  }
+  board_snapshots {
+    varchar board_id PK
+    bigint seq_num
+  }
+  board_updates {
+    bigint id PK
+    varchar board_id FK
+    bigint seq_num
+  }
+  board_versions {
+    varchar id PK
+    varchar board_id FK
+    varchar created_by FK
   }
   templates {
     varchar id PK

@@ -16,8 +16,11 @@ import {
   writeObjectToYMap,
   yEntryToPlainObject,
 } from './realtime.sync.js';
+import { appendBoardUpdate, compactBoardSnapshot } from '../history/history.model.js';
 
 const MAX_UPDATE_BYTES = 200 * 1024;
+const COMPACTION_UPDATE_THRESHOLD = 40;
+const COMPACTION_BYTE_THRESHOLD = 512 * 1024;
 
 function formatObjectLabel(type) {
   if (type === 'sticky') return 'sticky note';
@@ -380,6 +383,11 @@ export function createRoomManager({
         loadingPromise: null,
         lastOwnerName: '',
         lastNameReverted: false,
+        seqNum: 0,
+        pendingUpdates: [],
+        updatesSinceCompact: 0,
+        bytesSinceCompact: 0,
+        compacting: false,
         onBroadcast: null,
       };
       attachDocObservers(room);
@@ -387,6 +395,7 @@ export function createRoomManager({
       room.loadingPromise = seedRoomDocFromDb(boardId, ydoc)
         .then((seeded) => {
           room.lastOwnerName = seeded.name;
+          room.seqNum = Number(seeded.seqNum || 0);
         })
         .catch((err) => {
           rooms.delete(boardId);
@@ -436,15 +445,59 @@ export function createRoomManager({
     if (!room) return { upserted: 0, deleted: 0, metaUpdated: 0 };
     const logsToProcess = room.pendingLogs;
     room.pendingLogs = [];
+    const updatesToPersist = room.pendingUpdates;
+    room.pendingUpdates = [];
     try {
       const res = await flushDirtyRoomToDb(boardId, room.ydoc, room.dirty);
       if (logsToProcess && logsToProcess.length > 0) {
         await processPendingRoomLogs(boardId, room.ydoc, logsToProcess);
       }
+
+      if (updatesToPersist.length > 0) {
+        try {
+          const merged = updatesToPersist.length === 1
+            ? updatesToPersist[0]
+            : Y.mergeUpdates(updatesToPersist);
+          const nextSeq = room.seqNum + 1;
+          await appendBoardUpdate(boardId, nextSeq, merged);
+          room.seqNum = nextSeq;
+          room.updatesSinceCompact += updatesToPersist.length;
+          room.bytesSinceCompact += merged.byteLength;
+
+          if (
+            !room.compacting
+            && (room.updatesSinceCompact >= COMPACTION_UPDATE_THRESHOLD
+              || room.bytesSinceCompact >= COMPACTION_BYTE_THRESHOLD)
+          ) {
+            room.compacting = true;
+            try {
+              const stateBlob = Y.encodeStateAsUpdate(room.ydoc);
+              const objectCount = room.ydoc.getMap('objects').size;
+              await compactBoardSnapshot({
+                boardId,
+                seqNum: room.seqNum,
+                stateBlob,
+                objectCount,
+              });
+              room.updatesSinceCompact = 0;
+              room.bytesSinceCompact = 0;
+            } finally {
+              room.compacting = false;
+            }
+          }
+        } catch (err) {
+          // Non-fatal so legacy schemas or transient snapshot errors never block normalized DB writes
+          console.error(`Incremental snapshot flush failed for ${boardId}:`, err.message);
+        }
+      }
+
       return res;
     } catch (err) {
       if (logsToProcess && logsToProcess.length > 0) {
         room.pendingLogs = logsToProcess.concat(room.pendingLogs);
+      }
+      if (updatesToPersist.length > 0) {
+        room.pendingUpdates = updatesToPersist.concat(room.pendingUpdates);
       }
       throw err;
     }
@@ -510,8 +563,14 @@ export function createRoomManager({
     // Explicitly signaled by metaMap.observe when server-guard reverts a non-owner meta.name edit
     const revertedName = room.lastNameReverted;
     room.lastNameReverted = false;
-    const broadcastUpdate = capturedUpdates.length > 0
-      ? Buffer.from(Y.mergeUpdates(capturedUpdates)).toString('base64')
+    const mergedDelta = capturedUpdates.length > 0
+      ? Y.mergeUpdates(capturedUpdates)
+      : null;
+    if (mergedDelta && mergedDelta.byteLength > 0) {
+      room.pendingUpdates.push(mergedDelta);
+    }
+    const broadcastUpdate = mergedDelta
+      ? Buffer.from(mergedDelta).toString('base64')
       : Buffer.from(updateBytes).toString('base64');
 
     return { ok: true, broadcastUpdate, revertedName };
@@ -579,6 +638,8 @@ export function createRoomManager({
     }
 
     if (!delta || delta.length === 0) return null;
+    room.pendingUpdates.push(delta);
+    scheduleFlush(room);
     const base64Delta = Buffer.from(delta).toString('base64');
     if (defaultBroadcast && room.sockets.size > 0) {
       defaultBroadcast(boardId, {
@@ -590,6 +651,116 @@ export function createRoomManager({
     return base64Delta;
   }
 
+  /**
+   * Resets incremental compaction counters on an active room after an external snapshot/compaction.
+   *
+   * @param {string} boardId
+   * @param {number} nextSeq
+   */
+  function markRoomCompacted(boardId, nextSeq) {
+    const room = rooms.get(boardId);
+    if (!room) return false;
+    const parsed = Number(nextSeq);
+    if (Number.isFinite(parsed) && parsed >= room.seqNum) {
+      room.seqNum = parsed;
+    }
+    room.pendingUpdates = [];
+    room.updatesSinceCompact = 0;
+    room.bytesSinceCompact = 0;
+    return true;
+  }
+
+  /**
+   * Replaces an active room's entire Y.Doc state during version restore and optionally broadcasts the delta live.
+   *
+   * @param {string} boardId
+   * @param {Array<object>} objects
+   * @param {{ name?: string, bgColor?: string }|null} [metaPatch]
+   * @param {{ broadcast?: boolean }} [options]
+   */
+  function replaceRoomState(boardId, objects = [], metaPatch = null, { broadcast = true } = {}) {
+    const room = rooms.get(boardId);
+    if (!room) return null;
+
+    let delta = null;
+    const capture = (u, origin) => {
+      if (origin?.source === 'rest-sync') {
+        delta = u;
+      }
+    };
+    room.ydoc.on('update', capture);
+    try {
+      room.ydoc.transact(() => {
+        const objectsMap = room.ydoc.getMap('objects');
+        const metaMap = room.ydoc.getMap('meta');
+        const keepIds = new Set();
+
+        if (Array.isArray(objects)) {
+          for (const rawObj of objects) {
+            const clean = sanitizeCrdtObject(boardId, rawObj?.id, rawObj);
+            if (!clean) continue;
+            keepIds.add(clean.id);
+            let objMap = objectsMap.get(clean.id);
+            if (!(objMap instanceof Y.Map)) {
+              objMap = new Y.Map();
+              objectsMap.set(clean.id, objMap);
+            }
+            writeObjectToYMap(objMap, clean);
+          }
+        }
+
+        for (const existingId of [...objectsMap.keys()]) {
+          if (!keepIds.has(existingId)) {
+            objectsMap.delete(existingId);
+          }
+        }
+
+        if (metaPatch) {
+          if (metaPatch.name !== undefined) {
+            const nextName = String(metaPatch.name || '').trim().slice(0, 120);
+            if (nextName) {
+              metaMap.set('name', nextName);
+              room.lastOwnerName = nextName;
+            }
+          }
+          if (metaPatch.bgColor !== undefined) {
+            metaMap.set('bgColor', normalizeColor(metaPatch.bgColor, '#F8FAFC'));
+          }
+        }
+      }, { source: 'rest-sync' });
+    } finally {
+      room.ydoc.off('update', capture);
+    }
+
+    // Restore already persisted atomically to MySQL; clear stale pending deltas/flushes
+    room.dirty.upserts.clear();
+    room.dirty.deletes.clear();
+    room.dirty.metaKeys.clear();
+    room.pendingUpdates = [];
+
+    if (!delta || delta.length === 0) return null;
+    const base64Delta = Buffer.from(delta).toString('base64');
+    if (broadcast && defaultBroadcast && room.sockets.size > 0) {
+      defaultBroadcast(boardId, {
+        type: 'yjs:update',
+        update: base64Delta,
+        originUserId: 'restore',
+      });
+    }
+    return base64Delta;
+  }
+
+  function broadcastSyncDelta(boardId, base64Delta, originUserId = 'restore') {
+    const room = rooms.get(boardId);
+    if (!room || !base64Delta || !defaultBroadcast || room.sockets.size === 0) return false;
+    defaultBroadcast(boardId, {
+      type: 'yjs:update',
+      update: base64Delta,
+      originUserId,
+    });
+    return true;
+  }
+
   function getRoomStats() {
     const boards = {};
     let totalConnections = 0;
@@ -599,6 +770,8 @@ export function createRoomManager({
         objects: room.ydoc.getMap('objects').size,
         dirtyUpserts: room.dirty.upserts.size,
         dirtyDeletes: room.dirty.deletes.size,
+        seqNum: room.seqNum,
+        updatesSinceCompact: room.updatesSinceCompact,
       };
       totalConnections += room.sockets.size;
     }
@@ -648,6 +821,9 @@ export function createRoomManager({
     getEncodedSyncState,
     applyClientUpdate,
     applyRestMutation,
+    markRoomCompacted,
+    replaceRoomState,
+    broadcastSyncDelta,
     setBroadcastHandler,
     setAccessChangeHandler,
     notifyAccessChange,

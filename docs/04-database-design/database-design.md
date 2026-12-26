@@ -8,16 +8,19 @@ Complete relational database specification for **Mirro**, derived directly from 
 
 - **Database Engine:** MySQL `8.0+` or MariaDB `10.6+` (`utf8mb4` character set).
 - **Driver & Pooling:** `mysql2/promise` connection pool (`src/database/pool.js`) with `connectionLimit: 5`, `waitForConnections: true`, `queueLimit: 0`.
-- **Total Tables:** **11 tables**.
+- **Total Tables:** **14 tables**.
 - **Schema Management:** `sql/schema.sql` uses `CREATE TABLE IF NOT EXISTS` with zero `ALTER TABLE` statements so fresh installs remain idempotent and complete.
 - **Timestamps Strategy:**
   - `created_at` and `updated_at` entity columns use SQL `TIMESTAMP`.
-  - Expiration and log ordering columns (`sessions.expires_at`, `share_links.expires_at`, `activity_logs.created_at`, `user_audit_logs.created_at`) store **Unix epoch milliseconds (`BIGINT`)** computed in Node.js (`Date.now()`) to avoid timezone drift between Node and MySQL.
+  - Expiration and log ordering columns (`sessions.expires_at`, `share_links.expires_at`, `activity_logs.created_at`, `user_audit_logs.created_at`, `board_snapshots.updated_at`, `board_updates.created_at`, `board_versions.created_at`) store **Unix epoch milliseconds (`BIGINT`)** computed in Node.js (`Date.now()`) to avoid timezone drift between Node and MySQL.
 
 ### Key Constraints & Indexes
-- **Primary Keys:** Every table defines either a prefixed string primary key (`id VARCHAR(64)`), a token/hash primary key (`sessions.token_hash`, `share_links.token`), or a composite join key (`workspace_members(workspace_id, user_id)`, `board_members(board_id, user_id)`).
+- **Primary Keys:** Every table defines either a prefixed string primary key (`id VARCHAR(64)`), a board-scoped key (`board_snapshots.board_id`), an auto-increment sequence key (`board_updates.id BIGINT`), a token/hash primary key (`sessions.token_hash`, `share_links.token`), or a composite join key (`workspace_members(workspace_id, user_id)`, `board_members(board_id, user_id)`).
 - **Unique Constraints:** `users.email` enforces unique lowercase accounts.
 - **Secondary Indexes:**
+  - `idx_objects_board_z (board_id, z_index)` on `board_objects` accelerates sorted z-index board loads at scale.
+  - `idx_board_updates_seq (board_id, seq_num)` on `board_updates` accelerates incremental CRDT delta replay after a compacted snapshot.
+  - `idx_board_versions_time (board_id, created_at)` on `board_versions` accelerates newest-first version history reads and pruning.
   - `idx_activity_board_time (board_id, created_at)` on `activity_logs` accelerates per-board newest-first history reads.
   - `idx_audit_user_time (user_id, created_at)` on `user_audit_logs` accelerates per-user private audit history reads.
 - **Data Validation Rules:** Enforced in `src/modules/authentication/auth.validation.js`, `src/modules/objects/object.validation.js`, and `src/utils/validation.js` before SQL writes (e.g., object type allowlist, font allowlist, coordinate clamping `[-100000, 100000]`, dimension clamping per type, text length cap `5000`, batch limit `500`).
@@ -28,9 +31,10 @@ Complete relational database specification for **Mirro**, derived directly from 
 
 | Diagram | Scope | Page |
 | --- | --- | --- |
-| **Full Overview ERD** | All 11 tables and foreign keys | [View Full ERD](./diagrams/erd.md) |
+| **Full Overview ERD** | All 14 tables and foreign keys | [View Full ERD](./diagrams/erd.md) |
 | **Auth & Workspaces ERD** | Close-up: `users`, `sessions`, `workspaces`, `workspace_members`, `boards` | [View Diagram](./diagrams/erd-accounts-workspaces.md) |
 | **Boards, Canvas & Audit ERD** | Close-up: `templates`, `boards`, `board_members`, `board_objects`, `share_links`, logs | [View Diagram](./diagrams/erd-boards-canvas-audit.md) |
+| **M4 Persistence & History ERD** | Close-up: `boards`, `board_snapshots`, `board_updates`, `board_versions`, `users` | [View Diagram](./diagrams/erd-persistence-history.md) |
 
 
 ### Relationship & Cardinality Summary
@@ -42,13 +46,16 @@ Complete relational database specification for **Mirro**, derived directly from 
 | `workspaces` → `boards` | `1 : N` | `fk_boards_workspace` (`ON DELETE SET NULL`) | Organizes owned boards into workspaces without deleting boards if workspace FK clears. |
 | `users` ↔ `boards` | `M : N` (via `board_members`) | `fk_members_board`, `fk_members_user` (`ON DELETE CASCADE`), `fk_members_inviter` (`ON DELETE SET NULL`) | Per-board RBAC (`owner`, `editor`, `commenter`, `viewer`) plus inviter attribution (`invited_by`). |
 | `boards` → `board_objects` | `1 : N` | `fk_objects_board` (`ON DELETE CASCADE`) | Stores all 7 canvas object types belonging to a board. |
+| `boards` → `board_snapshots` | `1 : 1` | `fk_snapshots_board` (`ON DELETE CASCADE`) | Latest compacted binary Yjs snapshot for fast board hydration (M4). |
+| `boards` → `board_updates` | `1 : N` | `fk_updates_board` (`ON DELETE CASCADE`) | Append-only incremental Yjs deltas newer than the compacted snapshot (M4). |
+| `boards` → `board_versions` | `1 : N` | `fk_versions_board` (`ON DELETE CASCADE`), `fk_versions_user` (`ON DELETE SET NULL`) | Saved manual/auto/pre-restore version restore points (M4). |
 | `boards` → `share_links` | `1 : N` | `fk_share_board`, `fk_share_creator` (`ON DELETE CASCADE`) | Expiring invite URLs scoped to `editor`, `commenter`, or `viewer`. |
 | `boards` → `activity_logs` | `1 : N` | `fk_activity_board` (`ON DELETE CASCADE`), `fk_activity_user` (`ON DELETE SET NULL`) | Shared collaborator feed tied to board lifecycle. |
 | `users` → `user_audit_logs` | `1 : N` | `fk_audit_user` (`ON DELETE SET NULL`), `fk_audit_board` (`ON DELETE SET NULL`) | Private audit history survives even after a board is deleted (`board_id` becomes `NULL`). |
 
 ---
 
-## 3. Data Dictionary (All 11 Tables)
+## 3. Data Dictionary (All 14 Tables)
 
 ### 3.1 `users`
 | Field | Type | Null | Default | Constraints | Description |
@@ -170,3 +177,36 @@ Complete relational database specification for **Mirro**, derived directly from 
 | `action` | `VARCHAR(64)` | NO | — | — | Action key (`auth.login`, `workspace.deleted`, `board.deleted`, etc.). |
 | `details` | `VARCHAR(255)` | NO | `''` | — | Private audit summary (no passwords or tokens). |
 | `created_at` | `BIGINT` | NO | — | `IDX(user_id, created_at)` | Unix epoch milliseconds. |
+
+### 3.12 `board_snapshots` (M4)
+| Field | Type | Null | Default | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `board_id` | `VARCHAR(64)` | NO | — | `PRIMARY KEY, FK → boards.id (CASCADE)` | Target board. |
+| `seq_num` | `BIGINT` | NO | `0` | — | Highest incremental delta sequence included in this snapshot. |
+| `state_blob` | `MEDIUMBLOB` | NO | — | — | Compacted binary Yjs document state. |
+| `object_count` | `INT` | NO | `0` | — | Object count at compaction time. |
+| `byte_size` | `INT` | NO | `0` | — | Compressed snapshot blob byte length. |
+| `updated_at` | `BIGINT` | NO | — | — | Unix epoch milliseconds. |
+
+### 3.13 `board_updates` (M4)
+| Field | Type | Null | Default | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | NO | `AUTO_INCREMENT` | `PRIMARY KEY` | Monotonic insert order ID. |
+| `board_id` | `VARCHAR(64)` | NO | — | `FK → boards.id (CASCADE), IDX(board_id, seq_num)` | Target board. |
+| `seq_num` | `BIGINT` | NO | — | `IDX(board_id, seq_num)` | Per-board incremental update sequence number. |
+| `update_blob` | `MEDIUMBLOB` | NO | — | — | Merged binary Yjs delta update. |
+| `byte_size` | `INT` | NO | `0` | — | Delta byte length. |
+| `created_at` | `BIGINT` | NO | — | — | Unix epoch milliseconds. |
+
+### 3.14 `board_versions` (M4)
+| Field | Type | Null | Default | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `VARCHAR(64)` | NO | — | `PRIMARY KEY` | Prefixed version ID (`ver_<hex>`). |
+| `board_id` | `VARCHAR(64)` | NO | — | `FK → boards.id (CASCADE), IDX(board_id, created_at)` | Target board. |
+| `label` | `VARCHAR(120)` | NO | — | — | User-facing checkpoint label. |
+| `source` | `ENUM('auto','manual','restore')` | NO | `'manual'` | — | Origin of restore point (`restore` = safety backup). |
+| `state_blob` | `MEDIUMBLOB` | NO | — | — | Binary Yjs document state for full restore. |
+| `object_count` | `INT` | NO | `0` | — | Object count stored in version. |
+| `byte_size` | `INT` | NO | `0` | — | Binary blob byte length. |
+| `created_by` | `VARCHAR(64)` | YES | `NULL` | `FK → users.id (SET NULL)` | User who saved/triggered the version. |
+| `created_at` | `BIGINT` | NO | — | `IDX(board_id, created_at)` | Unix epoch milliseconds. |

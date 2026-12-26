@@ -303,3 +303,55 @@ Complete REST and page-route specification derived directly from `src/app.js` an
 - **Live Access Control Frames:**
   - Server → Target User `access:updated`: `{ "type": "access:updated", "boardId": "b_...", "role": "editor", "canEdit": true }` sent when the owner changes their role (or on link upgrade), immediately updating `ws.clientMeta.role` and toggling edit tools in open tabs without refresh.
   - Server → Target User `access:revoked`: `{ "type": "access:revoked", "boardId": "b_...", "reason": "Your access to this board was removed." }` followed by WebSocket close `4003` (stops auto-reconnect and reveals Access Denied UI).
+
+---
+
+## 11. Persistence, Snapshots & Version History (`M4`)
+
+### `GET /api/boards/:boardId/versions`
+- **Purpose:** List saved version restore points (metadata only — omits binary Yjs blobs) and current compaction statistics.
+- **Auth:** `requireAuth` + `requireBoardRole('viewer')`.
+- **200 OK:**
+  ```json
+  {
+    "versions": [
+      {
+        "id": "ver_...",
+        "boardId": "b_...",
+        "label": "Before review",
+        "source": "manual",
+        "objectCount": 42,
+        "byteSize": 6120,
+        "createdBy": "u_...",
+        "createdByName": "Ava",
+        "createdAt": 1799999999999
+      }
+    ],
+    "compaction": {
+      "hasSnapshot": true,
+      "snapshotSeq": 12,
+      "snapshotBytes": 5980,
+      "snapshotObjects": 42,
+      "pendingUpdates": 3,
+      "pendingUpdateBytes": 840
+    }
+  }
+  ```
+
+### `POST /api/boards/:boardId/versions`
+- **Purpose:** Save a manual (or auto) version checkpoint from the board's current live CRDT state. Automatically prunes old entries past `30` per board.
+- **Auth:** `requireAuth` + `requireBoardRole('editor')`.
+- **Request Body:** `{ "label": "Before review", "source": "manual" }` (both optional).
+- **201 Created:** `{ "version": { "id": "ver_...", "boardId": "b_...", "label": "Before review", "source": "manual", "objectCount": 42, "byteSize": 6120, "createdBy": "u_...", "createdAt": 1799999999999 } }`
+
+### `POST /api/boards/:boardId/versions/:versionId/restore`
+- **Purpose:** Safely restore a saved version: validates/decodes blob first, saves an automatic pre-restore backup (`source: "restore"`), atomically updates MySQL (`board_objects`, `boards`, `board_snapshots`, clears `board_updates`), and broadcasts the restored state live to active WebSocket collaborators (`originUserId: "restore"`).
+- **Auth:** `requireAuth` + `requireBoardRole('editor')`.
+- **200 OK:** `{ "ok": true, "restoredVersionId": "ver_...", "backupVersionId": "ver_...", "objectCount": 42, "boardName": "Sprint Board", "bgColor": "#F8FAFC" }`
+- **Errors:** `404` `{ "error": "Version not found." }`, `422` `{ "error": "Saved version snapshot could not be decoded." }`.
+
+### `POST /api/boards/:boardId/compact`
+- **Purpose:** Manually compact all pending `board_updates` into a fresh `board_snapshots` blob and reset the active room's compaction counters.
+- **Auth:** `requireAuth` + `requireBoardRole('owner')`.
+- **200 OK:** `{ "ok": true, "compaction": { "boardId": "b_...", "seqNum": 17, "objectCount": 42, "byteSize": 6010, "prunedUpdates": 12 } }`
+

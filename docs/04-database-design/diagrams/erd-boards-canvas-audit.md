@@ -61,4 +61,4 @@ erDiagram
   }
 ```
 
-[← Back to Database Design](../database-design.md) | [Full 11-Table ERD](./erd.md)
+[← Back to Database Design](../database-design.md) | [Full 14-Table ERD](./erd.md) | [M4 Persistence & Version History ERD](./erd-persistence-history.md)

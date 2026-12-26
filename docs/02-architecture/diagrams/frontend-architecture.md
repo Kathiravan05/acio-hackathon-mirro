@@ -7,7 +7,7 @@ flowchart TD
   subgraph Step1["1. Page &amp; Shared Helpers"]
     HTML["board.html (auth-pending guard + presence stack)"]
     CSS["CSS: style.css + board/layout, toolbar, layers-stack"]
-    Core["core/api.js, core/undo.js, confirm, share, logs, vendor/yjs.min.js"]
+    Core["core/api.js, core/undo.js, confirm, share, logs, history, vendor/yjs.min.js"]
     HTML --> CSS
     HTML --> Core
   end

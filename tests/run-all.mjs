@@ -403,6 +403,7 @@ async function main() {
       'tests/unit/realtime-presence.test.js',
       'tests/unit/services.test.js',
       'tests/unit/canvas-modules.test.js',
+      'tests/unit/history-m4.test.js',
       'tests/integration/database.test.js',
     ],
     { withCoverage: true },
@@ -468,7 +469,7 @@ async function main() {
     ),
     summarize(
       'Set 3 — Database Schema & Security Audits (8 Checks)',
-      'Verifies all 11 MySQL tables, foreign keys, starter templates, safe env configuration, and SQL injection protection.',
+      'Verifies all 14 MySQL tables, foreign keys, starter templates, safe env configuration, and SQL injection protection.',
       set3Items,
     ),
     summarize(

@@ -46,14 +46,14 @@
     <header>
       <div>
         <h1>Mirro — Automated Quality Report</h1>
-        <div class="meta">Generated: Dec 26, 2026, 2:40:40 PM</div>
+        <div class="meta">Generated: Dec 26, 2026, 4:48:53 PM</div>
       </div>
       <div class="badge badge-pass">ALL EXECUTED CHECKS PASSED</div>
     </header>
 
     <div class="grid">
-      <div class="stat"><div class="label">Total Checks</div><div class="val">138</div></div>
-      <div class="stat"><div class="label">Passed</div><div class="val" style="color:var(--pass)">138</div></div>
+      <div class="stat"><div class="label">Total Checks</div><div class="val">147</div></div>
+      <div class="stat"><div class="label">Passed</div><div class="val" style="color:var(--pass)">147</div></div>
       <div class="stat"><div class="label">Failed</div><div class="val" style="color:var(--text)">0</div></div>
       <div class="stat"><div class="label">Skipped</div><div class="val" style="color:var(--text)">0</div></div>
       <div class="stat"><div class="label">Core Code Coverage</div><div class="val">100.0%</div></div>
@@ -235,11 +235,11 @@
         <section class="card">
           <div class="card-head">
             <div>
-              <h2>Set 2 — Accounts, Input Safety, Geometry, Realtime CRDT &amp; Presence Checks (100 Checks)</h2>
+              <h2>Set 2 — Accounts, Input Safety, Geometry, Realtime CRDT &amp; Presence Checks (109 Checks)</h2>
               <p class="subtitle">Verifies login security, permission middleware, input sanitization, layer ordering, Yjs CRDT sync, browser Undo/Redo, and live presence avatars/cursors.</p>
             </div>
             <div class="set-counts">
-              <span>100 Passed</span>
+              <span>109 Passed</span>
               
               
             </div>
@@ -557,398 +557,461 @@
           
             <tr>
               <td class="num">44</td>
+              <td class="code">TC_M4_001</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>seedRoomDocFromDb restores fast from compacted snapshot + newer updates and falls back safely</td>
+            </tr>
+          
+            <tr>
+              <td class="num">45</td>
+              <td class="code">TC_M4_002</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>compactBoard persists merged snapshot, prunes deltas, and resets active room counters</td>
+            </tr>
+          
+            <tr>
+              <td class="num">46</td>
+              <td class="code">TC_M4_003</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>createBoardVersion, getBoardVersionHistory, and pruneOldVersions enforce cap cleanly</td>
+            </tr>
+          
+            <tr>
+              <td class="num">47</td>
+              <td class="code">TC_M4_004</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>restoreBoardVersion handles 404/422, creates safety backup, and broadcasts live room delta</td>
+            </tr>
+          
+            <tr>
+              <td class="num">48</td>
+              <td class="code">TC_M4_005</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>2,000-object Yjs snapshot encode/decode/seed completes under 2,000ms and pan skips O(N^2) occlusion</td>
+            </tr>
+          
+            <tr>
+              <td class="num">49</td>
+              <td class="code">TC_M4_006</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>flushRoom automatically compacts snapshot at the 40-update threshold and resets counters</td>
+            </tr>
+          
+            <tr>
+              <td class="num">50</td>
+              <td class="code">TC_M4_007</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>M4 HTTP routes enforce 401/403 RBAC across viewer, commenter, editor, and owner roles</td>
+            </tr>
+          
+            <tr>
+              <td class="num">51</td>
+              <td class="code">TC_M4_008</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>History drawer hides Save/Restore controls in read-only mode and renders labels via textContent</td>
+            </tr>
+          
+            <tr>
+              <td class="num">52</td>
+              <td class="code">TC_M4_009</td>
+              <td><span class="pill pill-pass">Passed</span></td>
+              <td>Post-restore edits survive server restart with continuous Yjs vector clocks and pendingStructs fallback</td>
+            </tr>
+          
+            <tr>
+              <td class="num">53</td>
               <td class="code">TC_CLIENT_RT_001</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Browser Yjs bundle loads cleanly and applies server sync and remote deltas</td>
             </tr>
           
             <tr>
-              <td class="num">45</td>
+              <td class="num">54</td>
               <td class="code">TC_CLIENT_RT_002</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Ctrl+Z / Undo only reverts local user edits and leaves remote collaborator objects untouched</td>
             </tr>
           
             <tr>
-              <td class="num">46</td>
+              <td class="num">55</td>
               <td class="code">TC_CLIENT_RT_003</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Local edits made offline queue cleanly and flush automatically on WebSocket reconnect</td>
             </tr>
           
             <tr>
-              <td class="num">47</td>
+              <td class="num">56</td>
               <td class="code">TC_CLIENT_RT_004</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Batch mutations and style patches apply atomically and revert in one undo step</td>
             </tr>
           
             <tr>
-              <td class="num">48</td>
+              <td class="num">57</td>
               <td class="code">TC_CLIENT_RT_005</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Pre-sync seed does not drop edits on server and Undo/Redo deltas sync cleanly</td>
             </tr>
           
             <tr>
-              <td class="num">49</td>
+              <td class="num">58</td>
               <td class="code">TC_CLIENT_RT_006</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Client forwards live access updates/revocations and stops reconnecting after close code 4003</td>
             </tr>
           
             <tr>
-              <td class="num">50</td>
+              <td class="num">59</td>
               <td class="code">TC_CLIENT_RT_007</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Browser offline event, pong watchdog timeout, and unacked requeue preserve edits across reconnect</td>
             </tr>
           
             <tr>
-              <td class="num">51</td>
+              <td class="num">60</td>
               <td class="code">TC_CLIENT_RT_008</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Offline queue persists across tab reload in localStorage and clears after yjs:ack or 4003</td>
             </tr>
           
             <tr>
-              <td class="num">52</td>
+              <td class="num">61</td>
               <td class="code">TC_CLIENT_RT_009</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Offline queue tolerates corrupted storage/quota errors and isolates queues per board</td>
             </tr>
           
             <tr>
-              <td class="num">53</td>
+              <td class="num">62</td>
               <td class="code">TC_CLIENT_RT_010</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Concurrent offline vs online edits to the same text key converge to one identical value</td>
             </tr>
           
             <tr>
-              <td class="num">54</td>
+              <td class="num">63</td>
               <td class="code">TC_CRDT_001</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>CRDT sanitizer enforces allowed shapes, clamps dimensions, and strips unsafe colors</td>
             </tr>
           
             <tr>
-              <td class="num">55</td>
+              <td class="num">64</td>
               <td class="code">TC_CRDT_002</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Lazy room seeds Y.Doc from DB rows and evicts idle rooms cleanly after last user disconnects</td>
             </tr>
           
             <tr>
-              <td class="num">56</td>
+              <td class="num">65</td>
               <td class="code">TC_CRDT_003</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Concurrent field edits from two editors merge cleanly and converge to identical state</td>
             </tr>
           
             <tr>
-              <td class="num">57</td>
+              <td class="num">66</td>
               <td class="code">TC_CRDT_004</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Server blocks viewer/commenter writes and prevents non-owner editors from renaming the board</td>
             </tr>
           
             <tr>
-              <td class="num">58</td>
+              <td class="num">67</td>
               <td class="code">TC_CRDT_005</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Dirty CRDT upserts, deletes, and background edits flush transactionally to MySQL</td>
             </tr>
           
             <tr>
-              <td class="num">59</td>
+              <td class="num">68</td>
               <td class="code">TC_CRDT_006</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>REST mutations propagate into active Yjs rooms and broadcast deltas to connected sockets</td>
             </tr>
           
             <tr>
-              <td class="num">60</td>
+              <td class="num">69</td>
               <td class="code">TC_CRDT_007</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Live access updates immediately enforce new role on active sockets and disconnect removed users</td>
             </tr>
           
             <tr>
-              <td class="num">61</td>
+              <td class="num">70</td>
               <td class="code">TC_SHARE_001</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Share service updates active link roles and notifies live room on member role change, removal, and link upgrade</td>
             </tr>
           
             <tr>
-              <td class="num">62</td>
+              <td class="num">71</td>
               <td class="code">TC_CRDT_008</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>realtime.sync covers fallback sanitization, meta.name DB flush, empty flush, and rollback re-queue on SQL error</td>
             </tr>
           
             <tr>
-              <td class="num">63</td>
+              <td class="num">72</td>
               <td class="code">TC_CRDT_009</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>12 concurrent editors and offline/reconnect edits merge cleanly without conflicts</td>
             </tr>
           
             <tr>
-              <td class="num">64</td>
+              <td class="num">73</td>
               <td class="code">TC_CRDT_010</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Realtime WebSocket creates, edits, deletes, and background updates record activity logs</td>
             </tr>
           
             <tr>
-              <td class="num">65</td>
+              <td class="num">74</td>
               <td class="code">TC_CRDT_011</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Duplicate rename guard, replacement field diffing, and pre-eviction flush preserve state and logs</td>
             </tr>
           
             <tr>
-              <td class="num">66</td>
+              <td class="num">75</td>
               <td class="code">TC_WS_001</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>WebSocket path parser and token extractor accept valid routes/tokens and reject malformed paths</td>
             </tr>
           
             <tr>
-              <td class="num">67</td>
+              <td class="num">76</td>
               <td class="code">TC_WS_002</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>WebSocket upgrade rejects missing, unknown, or expired login tokens with HTTP 401</td>
             </tr>
           
             <tr>
-              <td class="num">68</td>
+              <td class="num">77</td>
               <td class="code">TC_WS_003</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>WebSocket upgrade rejects signed-in users who are not members of the board with HTTP 403</td>
             </tr>
           
             <tr>
-              <td class="num">69</td>
+              <td class="num">78</td>
               <td class="code">TC_WS_004</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>WebSocket upgrade rejects unknown WebSocket routes cleanly with HTTP 404</td>
             </tr>
           
             <tr>
-              <td class="num">70</td>
+              <td class="num">79</td>
               <td class="code">TC_WS_005</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Authorized collaborators connect with server-verified role and clean up empty rooms on leave</td>
             </tr>
           
             <tr>
-              <td class="num">71</td>
+              <td class="num">80</td>
               <td class="code">TC_WS_006</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>WebSocket gateway answers ping keepalives and returns ws:error on malformed frames without crashing</td>
             </tr>
           
             <tr>
-              <td class="num">72</td>
+              <td class="num">81</td>
               <td class="code">TC_WS_007</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>realtime.auth handles malformed URI encoding, missing tokens/req, and invalid DB role strings</td>
             </tr>
           
             <tr>
-              <td class="num">73</td>
+              <td class="num">82</td>
               <td class="code">TC_WS_008</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>WebSocket gateway rejects connections past maxClientsPerBoard with HTTP 503</td>
             </tr>
           
             <tr>
-              <td class="num">74</td>
+              <td class="num">83</td>
               <td class="code">TC_WS_009</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>WebSocket gateway rejects binary/type-less frames with ws:error and answers yjs:sync-request</td>
             </tr>
           
             <tr>
-              <td class="num">75</td>
+              <td class="num">84</td>
               <td class="code">TC_WS_010</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Revoking board access closes ALL open tabs for that user with code 4003 without affecting peers</td>
             </tr>
           
             <tr>
-              <td class="num">76</td>
+              <td class="num">85</td>
               <td class="code">TC_PRES_001</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Presence sanitizer clamps cursor coordinates, rejects invalid values, and allowlists tools</td>
             </tr>
           
             <tr>
-              <td class="num">77</td>
+              <td class="num">86</td>
               <td class="code">TC_PRES_002</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>WebSocket gateway relays presence:state, presence:join, presence:cursor, and presence:leave across collaborators</td>
             </tr>
           
             <tr>
-              <td class="num">78</td>
+              <td class="num">87</td>
               <td class="code">TC_PRES_003</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Browser presence client deduplicates multi-tab avatars and hides stale remote cursors</td>
             </tr>
           
             <tr>
-              <td class="num">79</td>
+              <td class="num">88</td>
               <td class="code">TC_PRES_004</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Sanitizer and WS gateway relay presence:selection for editors and block selection spoofing from viewers</td>
             </tr>
           
             <tr>
-              <td class="num">80</td>
+              <td class="num">89</td>
               <td class="code">TC_PRES_005</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Browser presence client aggregates remote editors per object, clears on role downgrade, and draws badges cleanly</td>
             </tr>
           
             <tr>
-              <td class="num">81</td>
+              <td class="num">90</td>
               <td class="code">TC_PRES_006</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Presence sanitizer and tracker enforce null/missing-room guards, 50-item selection cap, and multi-connection leave</td>
             </tr>
           
             <tr>
-              <td class="num">82</td>
+              <td class="num">91</td>
               <td class="code">TC_PRES_007</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Sanitizer, WS gateway, and browser presence relay live object drag transforms and block viewer spoofing</td>
             </tr>
           
             <tr>
-              <td class="num">83</td>
+              <td class="num">92</td>
               <td class="code">TC_SVC_001</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>errorMiddleware returns safe 500 JSON without leaking internal stack traces</td>
             </tr>
           
             <tr>
-              <td class="num">84</td>
+              <td class="num">93</td>
               <td class="code">TC_SVC_002</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>auth.service validates signup/login, blocks duplicate email &amp; bad password, and logs out cleanly</td>
             </tr>
           
             <tr>
-              <td class="num">85</td>
+              <td class="num">94</td>
               <td class="code">TC_SVC_003</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>workspace.service enforces non-empty names, owner-only rename/delete &amp; keeps last workspace</td>
             </tr>
           
             <tr>
-              <td class="num">86</td>
+              <td class="num">95</td>
               <td class="code">TC_SVC_004</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>board.service enforces workspace access, template lookup, rename/move, bgColor hex &amp; delete</td>
             </tr>
           
             <tr>
-              <td class="num">87</td>
+              <td class="num">96</td>
               <td class="code">TC_SVC_005</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>object.service validates create/update/delete/batch and zeroes connector rotation</td>
             </tr>
           
             <tr>
-              <td class="num">88</td>
+              <td class="num">97</td>
               <td class="code">TC_SVC_006</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>eval.service blocks requests when ENABLE_EVAL_HOOKS is off and provisions 4 role tokens when enabled</td>
             </tr>
           
             <tr>
-              <td class="num">89</td>
+              <td class="num">98</td>
               <td class="code">TC_VAL_001</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Only the 7 supported whiteboard shapes are accepted and unsafe types are blocked</td>
             </tr>
           
             <tr>
-              <td class="num">90</td>
+              <td class="num">99</td>
               <td class="code">TC_VAL_002</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Only the 5 supported fonts are accepted and unknown fonts fall back safely</td>
             </tr>
           
             <tr>
-              <td class="num">91</td>
+              <td class="num">100</td>
               <td class="code">TC_VAL_003</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Every whiteboard shape type has full default colors, sizes, and text styles</td>
             </tr>
           
             <tr>
-              <td class="num">92</td>
+              <td class="num">101</td>
               <td class="code">TC_VAL_004</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Canvas positions allow scrolling into negative space while clamping extreme values</td>
             </tr>
           
             <tr>
-              <td class="num">93</td>
+              <td class="num">102</td>
               <td class="code">TC_VAL_005</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Shape sizes stay within safe limits while connector arrows can point any direction</td>
             </tr>
           
             <tr>
-              <td class="num">94</td>
+              <td class="num">103</td>
               <td class="code">TC_VAL_006</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Rotation angles stay cleanly within 0 to 359 degrees</td>
             </tr>
           
             <tr>
-              <td class="num">95</td>
+              <td class="num">104</td>
               <td class="code">TC_VAL_007</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Font size controls and +/- buttons stay within 10px to 96px</td>
             </tr>
           
             <tr>
-              <td class="num">96</td>
+              <td class="num">105</td>
               <td class="code">TC_VAL_008</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Color settings accept hex colors and block harmful script or CSS text</td>
             </tr>
           
             <tr>
-              <td class="num">97</td>
+              <td class="num">106</td>
               <td class="code">TC_VAL_009</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Horizontal and vertical text alignment options reject unsupported values</td>
             </tr>
           
             <tr>
-              <td class="num">98</td>
+              <td class="num">107</td>
               <td class="code">TC_VAL_010</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Bold, italic, and flip flags convert cleanly between database numbers and booleans</td>
             </tr>
           
             <tr>
-              <td class="num">99</td>
+              <td class="num">108</td>
               <td class="code">TC_VAL_011</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Layer stack numbers stay within safe integer bounds</td>
             </tr>
           
             <tr>
-              <td class="num">100</td>
+              <td class="num">109</td>
               <td class="code">TC_VAL_012</td>
               <td><span class="pill pill-pass">Passed</span></td>
               <td>Board templates parse safely even when empty or formatted differently by MySQL/MariaDB</td>
@@ -961,7 +1024,7 @@
           <div class="card-head">
             <div>
               <h2>Set 3 — Database Schema &amp; Security Audits (8 Checks)</h2>
-              <p class="subtitle">Verifies all 11 MySQL tables, foreign keys, starter templates, safe env configuration, and SQL injection protection.</p>
+              <p class="subtitle">Verifies all 14 MySQL tables, foreign keys, starter templates, safe env configuration, and SQL injection protection.</p>
             </div>
             <div class="set-counts">
               <span>8 Passed</span>
@@ -983,7 +1046,7 @@
               <td class="num">1</td>
               <td class="code">TC_DB_001</td>
               <td><span class="pill pill-pass">Passed</span></td>
-              <td>All 11 required database tables are declared in schema.sql</td>
+              <td>All 14 required database tables are declared in schema.sql</td>
             </tr>
           
             <tr>
@@ -1171,7 +1234,7 @@
         <tr>
           <td><code>src/modules/realtime/realtime.sync.js</code></td>
           <td>100.00%</td>
-          <td>98.89%</td>
+          <td>100.00%</td>
           <td>100.00%</td>
         </tr>
       

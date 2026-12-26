@@ -12,8 +12,8 @@ flowchart TD
   Controller --> Validation["*.validation.js + utils/validation.js<br/>(Sanitize, clamp, whitelist)"]
   Controller --> Service["*.service.js<br/>(Business rules, transactions, logging)"]
   Service --> Model["*.model.js<br/>(Parameterized SQL queries)"]
-  Service -.->|"applyRestMutation<br/>(boards/objects)"| WS
-  WS --> Pool["src/database/pool.js<br/>(mysql2 connectionLimit: 5)"]
+  Service -.->|"applyRestMutation / replaceRoomState<br/>(boards, objects, history)"| WS
+  WS -->|"snapshot seed + delta append<br/>(history.model)"| Pool["src/database/pool.js<br/>(mysql2 connectionLimit: 5)"]
   Model --> Pool
   Routes -.->|"Unhandled rejected Promise"| ErrMW["src/middleware/error.middleware.js<br/>(500 JSON)"]
 ```

@@ -489,7 +489,9 @@ function render() {
     ctx.restore();
   }
 
-  const hiddenGroups = objects.length >= 2 ? getHiddenObjectGroupsLocal() : [];
+  const hiddenGroups = objects.length >= 2 && objects.length <= 250 && dragState?.mode !== 'pan'
+    ? getHiddenObjectGroupsLocal()
+    : [];
   drawHiddenGhosts(hiddenGroups, cullMinX, cullMinY, cullMaxX, cullMaxY);
 
   if (typeof drawRemoteSelections === 'function') {

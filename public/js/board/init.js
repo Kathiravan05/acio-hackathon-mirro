@@ -336,6 +336,32 @@ activityBtn.addEventListener('click', () => {
   openActivityModal({ boardId, boardName: currentBoardName, onToast: showToast });
 });
 
+if (historyBtn) {
+  historyBtn.addEventListener('click', () => {
+    openHistoryModal({
+      boardId,
+      boardName: currentBoardName,
+      canEdit,
+      onToast: showToast,
+      onRestored: (res) => {
+        if (res?.boardName) {
+          currentBoardName = res.boardName;
+          boardTitleInput.value = res.boardName;
+          document.title = `${res.boardName} — Mirro`;
+        }
+        if (res?.bgColor) {
+          boardBgColor = normalizeHex(res.bgColor, '#F8FAFC');
+          updateBoardBgUI();
+        }
+        // If WS isn't connected, pull the restored snapshot directly via REST
+        if (typeof realtimeSync === 'undefined' || !realtimeSync.isActive()) {
+          refreshBoard().catch(() => {});
+        }
+      },
+    });
+  });
+}
+
 shareBtn.addEventListener('click', () => {
   openShareModal({ boardId, boardName: currentBoardName, onToast: showToast });
 });
@@ -373,6 +399,7 @@ function showAccessDenied() {
   undoBtn.style.display = 'none';
   redoBtn.style.display = 'none';
   activityBtn.style.display = 'none';
+  if (historyBtn) historyBtn.style.display = 'none';
   shareBtn.style.display = 'none';
   toolRail.style.display = 'none';
   selectionBar.hidden = true;

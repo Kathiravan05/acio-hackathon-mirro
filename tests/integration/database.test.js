@@ -30,7 +30,7 @@ const allSrcJs = collectJsFiles(path.join(ROOT_DIR, 'src'))
   .join('\n');
 
 describe('Database Schema & Security Audit Checks', () => {
-  test('TC_DB_001 | All 11 required database tables are declared in schema.sql', () => {
+  test('TC_DB_001 | All 14 required database tables are declared in schema.sql', () => {
     const requiredTables = [
       'users',
       'sessions',
@@ -39,6 +39,9 @@ describe('Database Schema & Security Audit Checks', () => {
       'boards',
       'board_members',
       'board_objects',
+      'board_snapshots',
+      'board_updates',
+      'board_versions',
       'templates',
       'share_links',
       'activity_logs',
@@ -47,6 +50,7 @@ describe('Database Schema & Security Audit Checks', () => {
     for (const tbl of requiredTables) {
       assert.match(schemaSql, new RegExp(`CREATE TABLE IF NOT EXISTS ${tbl}\\b`, 'i'), `Missing table ${tbl}`);
     }
+    assert.match(schemaSql, /idx_objects_board_z/i, 'Missing idx_objects_board_z index on board_objects');
     reportCase('TC_DB_001', 'Database', 'All required tables declared in sql/schema.sql', `tables=${requiredTables.length}/${requiredTables.length}`);
   });
 

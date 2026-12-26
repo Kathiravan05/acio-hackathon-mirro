@@ -70,6 +70,7 @@ const stackPopoverList = document.getElementById('stackPopoverList');
 const undoBtn = document.getElementById('undoBtn');
 const redoBtn = document.getElementById('redoBtn');
 const activityBtn = document.getElementById('activityBtn');
+const historyBtn = document.getElementById('historyBtn');
 const shareBtn = document.getElementById('shareBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 const zoomOutBtn = document.getElementById('zoomOutBtn');

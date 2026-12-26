@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS board_objects (
   z_index INT NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_objects_board_z (board_id, z_index),
   CONSTRAINT fk_objects_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
 );
 
@@ -169,3 +170,43 @@ CREATE TABLE IF NOT EXISTS user_audit_logs (
   CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_audit_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE SET NULL
 );
+
+-- M4: Compacted Yjs CRDT snapshots (one latest baseline per board for fast <2s loads)
+CREATE TABLE IF NOT EXISTS board_snapshots (
+  board_id VARCHAR(64) PRIMARY KEY,
+  seq_num BIGINT NOT NULL DEFAULT 0,
+  state_blob MEDIUMBLOB NOT NULL,
+  object_count INT NOT NULL DEFAULT 0,
+  byte_size INT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL,
+  CONSTRAINT fk_snapshots_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
+);
+
+-- M4: Incremental Yjs CRDT updates written between snapshot compactions
+CREATE TABLE IF NOT EXISTS board_updates (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  board_id VARCHAR(64) NOT NULL,
+  seq_num BIGINT NOT NULL,
+  update_blob MEDIUMBLOB NOT NULL,
+  byte_size INT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL,
+  INDEX idx_board_updates_seq (board_id, seq_num),
+  CONSTRAINT fk_updates_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
+);
+
+-- M4: Named and automatic version history restore points per board
+CREATE TABLE IF NOT EXISTS board_versions (
+  id VARCHAR(64) PRIMARY KEY,
+  board_id VARCHAR(64) NOT NULL,
+  label VARCHAR(120) NOT NULL DEFAULT 'Saved version',
+  source ENUM('auto', 'manual', 'restore') NOT NULL DEFAULT 'manual',
+  state_blob MEDIUMBLOB NOT NULL,
+  object_count INT NOT NULL DEFAULT 0,
+  byte_size INT NOT NULL DEFAULT 0,
+  created_by VARCHAR(64) NULL,
+  created_at BIGINT NOT NULL,
+  INDEX idx_board_versions_time (board_id, created_at),
+  CONSTRAINT fk_versions_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,
+  CONSTRAINT fk_versions_user FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+);
+

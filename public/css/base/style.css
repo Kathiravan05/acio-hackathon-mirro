@@ -413,3 +413,93 @@ button:disabled {
   color: #64748b;
 }
 
+/* M4 Version History Slide-over Drawer additions */
+.history-compact-btn {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.history-close-btn {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.history-stats {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  font-size: 12px;
+  color: #334155;
+}
+
+.history-save-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.history-label-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.history-save-btn {
+  padding: 7px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.history-row {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.history-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.history-badge-manual {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.history-badge-auto {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.history-badge-restore {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.history-meta {
+  font-size: 12px;
+  color: #475569;
+}
+
+.history-row-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.history-restore-btn {
+  padding: 4px 10px;
+  font-size: 11px;
+  white-space: nowrap;
+}

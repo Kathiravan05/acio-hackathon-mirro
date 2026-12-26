@@ -72,7 +72,7 @@ All variables defined in `.env.example` and read by `src/config/env.js`:
    ```bash
    mysql -u root -p mirro < sql/schema.sql
    ```
-   This creates all **11 tables** (`users`, `sessions`, `workspaces`, `workspace_members`, `boards`, `board_members`, `board_objects`, `templates`, `share_links`, `activity_logs`, `user_audit_logs`) and inserts 3 active starter templates (`sprint-retro`, `user-journey`, `system-design`) using idempotent `INSERT IGNORE`.
+   This creates all **14 tables** (`users`, `sessions`, `workspaces`, `workspace_members`, `boards`, `board_members`, `board_objects`, `board_snapshots`, `board_updates`, `board_versions`, `templates`, `share_links`, `activity_logs`, `user_audit_logs`) and inserts 3 active starter templates (`sprint-retro`, `user-journey`, `system-design`) using idempotent `INSERT IGNORE`.
 
 ---
 
