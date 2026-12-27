@@ -48,14 +48,16 @@ Inside a board, click **Share** (Owners only):
 Open the **AI** drawer in the topbar to access 5 tabs:
 - **Cluster (`editor`+):** Select 2+ sticky notes on the canvas, add optional guidance, and click **Cluster Selected Stickies**. Notes move into theme-tinted labeled frames without covering unselected items.
 - **Diagram (`editor`+):** Describe a system or pick an example prompt to generate editable shapes and connector arrows.
-- **Summary (`viewer`+):** Summarize the board into overview, themes, decisions, action items, and open questions (editors can also pin cards onto the canvas).
+- **Summary (`viewer`+):** Summarize the board into overview, themes, decisions, action items, and open questions (editors can also check **Also add summary & action items onto canvas** to pin cards onto the board — undoable only when added to the canvas).
 - **Critique (`commenter`+):** Review the board for reliability, scalability, or security risks and post pinned critique comments.
 - **Voice (`editor`+):** Record from your microphone or paste a transcript. Choose **Auto** (detects diagram vs. sticky-note requests automatically, e.g. *"create sequence diagram for WhatsApp last seen"*), **Diagram**, or **Sticky notes**.
 
 While an AI task is running:
-- All AI action buttons and Undo/Redo disable automatically and show a live elapsed timer (`AI in progress... (4s)`).
+- **Your own** AI action buttons (including **Record Voice**) lock automatically and show a live elapsed timer (`AI in progress... (4s)`) to prevent accidental duplicate clicks. Other collaborators' buttons remain unlocked so multiple users can run AI tasks concurrently.
+- Active job cards show a pulsing indicator, animated striped progress bar, and live percentage (or `queued`). A 3-second polling fallback keeps the drawer updated if a WebSocket event is missed.
+- Every job card shows who started it (`By You` or `By <Name>`). Only the user who started a `queued` or `running` job sees the **Cancel** button.
 - Every completed card in **Recent AI Runs** displays a specific title (e.g. `Diagram · URL Shortener`, `Cluster · 6 notes`), context line, latency, and token count.
-- Click **Undo** / **Redo** on any applicable job card to revert or restore the AI edit live for everyone.
+- Click **Undo** / **Redo** on any applicable job card to revert or restore the AI edit live for everyone (read-only summaries without canvas cards cannot be undone).
 
 ## Related Documentation
 - [01-PROJECT-OVERVIEW.md](./01-PROJECT-OVERVIEW.md)

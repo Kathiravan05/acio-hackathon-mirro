@@ -592,15 +592,15 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant Room as Yjs Room Manager
-    participant Sync as realtime.sync.js
+    participant Sync as Sync Engine
     participant DB as MySQL
 
-    Room->>Room: Debounce fires and acquires flushPromise lock
-    Room->>DB: INSERT binary delta into board_updates
-    Room->>Sync: flushDirtyRoomToDb
-    Sync->>DB: Upsert or DELETE dirty rows in board_objects
-    Room->>DB: INSERT grouped events into activity_logs
-    Room->>Room: Release flushPromise lock and drain remaining dirty queue
+    Room->>Room: Acquire flushPromise lock
+    Room->>DB: Insert binary delta into board_updates
+    Room->>Sync: Flush dirty room to database
+    Sync->>DB: Upsert or delete rows in board_objects
+    Room->>DB: Insert grouped events into activity_logs
+    Room->>Room: Release lock and drain dirty queue
 ```
 
 ### SD-20: Snapshot Creation Sequence

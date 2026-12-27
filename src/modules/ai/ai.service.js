@@ -18,7 +18,7 @@ import {
   deleteCommentById,
   boardObjectExists,
 } from '../comments/comment.model.js';
-import { enqueueAiJob } from './ai.worker.js';
+import { enqueueAiJob, markJobCancelled, isJobCancelled } from './ai.worker.js';
 import {
   insertAiJob,
   updateAiJob,
@@ -109,7 +109,16 @@ async function savePreAiBackup(boardId, userId, label) {
   }
 }
 
+function throwIfCancelled(jobId) {
+  if (isJobCancelled(jobId)) {
+    const err = new Error('AI task cancelled by user.');
+    err.cancelled = true;
+    throw err;
+  }
+}
+
 async function reportProgress(boardId, jobId, progress, stage, extra = {}) {
+  throwIfCancelled(jobId);
   await updateAiJob(jobId, {
     status: 'running',
     progress,
@@ -117,14 +126,18 @@ async function reportProgress(boardId, jobId, progress, stage, extra = {}) {
     ...extra,
   });
   const latest = await findAiJobById(boardId, jobId);
-  if (latest) {
+  if (latest && latest.status !== 'cancelled') {
     emitAiEvent(boardId, 'ai:progress', latest);
   }
   return latest;
 }
 
 async function failJob(boardId, jobId, err) {
+  if (err?.cancelled || isJobCancelled(jobId)) {
+    return;
+  }
   const message = String(err?.message || 'AI task failed').slice(0, 500);
+  console.error(`AI job ${jobId} failed on board ${boardId}: ${message}`);
   await updateAiJob(jobId, {
     status: 'failed',
     stage: 'Failed',
@@ -179,6 +192,7 @@ export async function startClusterJob(boardId, userId, body) {
     try {
       await reportProgress(boardId, jobId, 18, `Analyzing ${selectedStickies.length} sticky notes...`);
       const { data: raw, usage } = await generateClusters(selectedStickies, validated.instructions);
+      throwIfCancelled(jobId);
 
       await reportProgress(boardId, jobId, 62, 'Grouping notes into labelled themes...');
       const sanitized = sanitizeClusterOutput(raw, selectedStickies);
@@ -200,6 +214,7 @@ export async function startClusterJob(boardId, userId, body) {
         allObjects: freshObjects,
       });
 
+      throwIfCancelled(jobId);
       await savePreAiBackup(boardId, userId, `Cluster ${liveSelected.length} notes`);
 
       const applyMeta = {
@@ -278,6 +293,7 @@ export async function startDiagramJob(boardId, userId, body) {
     try {
       await reportProgress(boardId, jobId, 20, 'Designing diagram components...');
       const { data: raw, usage } = await generateDiagram(validated.prompt);
+      throwIfCancelled(jobId);
 
       await reportProgress(boardId, jobId, 60, 'Validating nodes and connections...');
       const sanitized = sanitizeDiagramOutput(raw, validated.prompt);
@@ -297,6 +313,7 @@ export async function startDiagramJob(boardId, userId, body) {
         originY: validated.originY,
       });
 
+      throwIfCancelled(jobId);
       await savePreAiBackup(boardId, userId, `Diagram "${sanitized.title}"`);
 
       const applyMeta = {
@@ -404,6 +421,7 @@ export async function startSummarizeJob(boardId, userId, role, body) {
 
       await reportProgress(boardId, jobId, 52, 'Synthesizing summary & action items...');
       const { data: raw, usage } = await generateBoardSummary(boardName, freshObjects, validated.focus);
+      throwIfCancelled(jobId);
       const summary = sanitizeSummaryOutput(raw);
 
       let applyMeta = {
@@ -424,6 +442,7 @@ export async function startSummarizeJob(boardId, userId, role, body) {
           summary,
           allObjects: freshObjects,
         });
+        throwIfCancelled(jobId);
         await savePreAiBackup(boardId, userId, 'Board summary');
         applyMeta = {
           applied: true,
@@ -516,6 +535,7 @@ export async function startCritiqueJob(boardId, userId, role, body) {
 
       await reportProgress(boardId, jobId, 52, 'Running principal architect review...');
       const { data: raw, usage } = await generateSystemDesignCritique(boardName, freshObjects, validated.focus);
+      throwIfCancelled(jobId);
       const validIds = new Set(freshObjects.map((o) => o.id));
       const critique = sanitizeCritiqueOutput(raw, validIds);
       if (critique.findings.length === 0) {
@@ -523,6 +543,7 @@ export async function startCritiqueJob(boardId, userId, role, body) {
       }
 
       await reportProgress(boardId, jobId, 80, `Pinning ${critique.findings.length} critique comments...`);
+      throwIfCancelled(jobId);
       await defaultRoomManager.flushRoom(boardId).catch(() => null);
 
       const bounds = computeObjectsBounds(freshObjects);
@@ -659,6 +680,7 @@ export async function startVoiceStickiesJob(boardId, userId, body) {
       if (!transcriptText && validated.audioBase64) {
         await reportProgress(boardId, jobId, 24, 'Transcribing voice recording...');
         const transcribed = await transcribeAudioWithGemini(validated.audioBase64, validated.mimeType);
+        throwIfCancelled(jobId);
         transcriptText = transcribed.transcript;
         totalUsage = { ...transcribed.usage };
       } else {
@@ -677,6 +699,7 @@ export async function startVoiceStickiesJob(boardId, userId, body) {
           ? `${transcriptText}\n\nAdditional guidance: ${validated.instructions}`
           : transcriptText;
         const { data: raw, usage: diagUsage } = await generateDiagram(diagramPrompt);
+        throwIfCancelled(jobId);
         totalUsage = {
           model: diagUsage.model || totalUsage.model,
           promptTokens: totalUsage.promptTokens + (diagUsage.promptTokens || 0),
@@ -700,6 +723,7 @@ export async function startVoiceStickiesJob(boardId, userId, body) {
           allObjects: freshObjects,
         });
 
+        throwIfCancelled(jobId);
         await savePreAiBackup(boardId, userId, `Voice diagram (${sanitized.title})`);
 
         const applyMeta = {
@@ -755,6 +779,7 @@ export async function startVoiceStickiesJob(boardId, userId, body) {
         transcriptText,
         validated.instructions,
       );
+      throwIfCancelled(jobId);
       totalUsage = {
         model: splitUsage.model || totalUsage.model,
         promptTokens: totalUsage.promptTokens + (splitUsage.promptTokens || 0),
@@ -777,6 +802,7 @@ export async function startVoiceStickiesJob(boardId, userId, body) {
         allObjects: freshObjects,
       });
 
+      throwIfCancelled(jobId);
       await savePreAiBackup(boardId, userId, `Voice notes (${sanitized.items.length})`);
 
       const applyMeta = {
@@ -965,6 +991,42 @@ export async function getAiJob(boardId, jobId) {
 export async function listAiJobs(boardId) {
   const jobs = await listAiJobsForBoard(boardId, 20);
   return { status: 200, body: { jobs } };
+}
+
+/**
+ * Cancels a queued or running AI job.
+ * Only the user who started the job may cancel it.
+ *
+ * @param {string} boardId
+ * @param {string} jobId
+ * @param {string} userId
+ */
+export async function cancelAiJob(boardId, jobId, userId) {
+  const job = await findAiJobById(boardId, jobId);
+  if (!job) {
+    return { status: 404, body: { error: 'AI job not found.' } };
+  }
+  if (!userId || job.userId !== userId) {
+    return { status: 403, body: { error: 'Only the user who started this AI task can cancel it.' } };
+  }
+  if (job.status !== 'queued' && job.status !== 'running') {
+    return { status: 409, body: { error: `AI job is already ${job.status}.` } };
+  }
+
+  markJobCancelled(jobId);
+  await updateAiJob(jobId, {
+    status: 'cancelled',
+    stage: 'Cancelled',
+    errorMessage: 'Cancelled by user.',
+    completedAt: Date.now(),
+  });
+  await logActivity(boardId, userId, 'ai.cancel', `Cancelled AI ${job.taskType} job`).catch(() => null);
+
+  const updatedJob = await findAiJobById(boardId, jobId);
+  if (updatedJob) {
+    emitAiEvent(boardId, 'ai:updated', updatedJob);
+  }
+  return { status: 200, body: { ok: true, job: updatedJob } };
 }
 
 export async function getAiUsage(boardId) {

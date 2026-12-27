@@ -43,7 +43,9 @@
 ### UI & Testing Refinements
 - Simplified `/dashboard` into **My Boards** and **Templates** tabs with combined workspace/search toolbar, Grid/List toggle, and clickable cards with **⋯** menu.
 - Simplified `/board/:boardId` topbar with **⋯** More menu.
-- Added AI busy-state button disabling with live elapsed timer (`AI in progress... (Xs)`), specific contextual titles in **Recent AI Runs**, and blue **AI** badges in the Activity log.
+- Added **per-user** AI button locking with live elapsed timer (`AI in progress... (Xs)`) so only the active requester's AI buttons lock while other users stay unlocked; added specific contextual titles and `By You` / `By <Name>` attribution in **Recent AI Runs**, animated progress bar, 3-second polling fallback, and blue **AI** badges in the Activity log.
+- Added requester-only AI job cancellation (`POST /api/boards/:boardId/ai/jobs/:jobId/cancel`; `403` for other users), cancellation guards before canvas/comment mutations, and `ai.cancel` activity logging.
+- Raised AI worker concurrency (`MAX_CONCURRENCY = 10`), added startup orphan-job cleanup (`failStaleAiJobs`), logged failures server-side via `console.error`, and disabled hidden SDK retries (`retry_codes: []`) with no artificial request timeouts so real API errors (such as `429` quota limits) surface immediately.
 - Enabled `STRICT_TRANS_TABLES` per connection in `src/database/pool.js` and `tests/setup/test-db.js`.
 - Added bulk `creates` support to `POST /api/boards/:boardId/objects/batch`.
 - Added automated evaluation fixture endpoint (`POST /api/eval/session`) gated by `ENABLE_EVAL_HOOKS=true`.

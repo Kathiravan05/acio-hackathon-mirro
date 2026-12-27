@@ -13,6 +13,7 @@ import {
   listAiJobs,
   undoAiJob,
   redoAiJob,
+  cancelAiJob,
   getAiUsage,
 } from './ai.service.js';
 
@@ -81,6 +82,15 @@ export async function redoAiJobController(req, res) {
     String(req.params.jobId),
     req.user.id,
     req.boardRole,
+  );
+  return res.status(result.status).json(result.body);
+}
+
+export async function cancelAiJobController(req, res) {
+  const result = await cancelAiJob(
+    String(req.params.boardId),
+    String(req.params.jobId),
+    req.user.id,
   );
   return res.status(result.status).json(result.body);
 }

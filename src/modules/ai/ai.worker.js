@@ -4,9 +4,38 @@
  * @module modules/ai/ai.worker
  */
 
-const MAX_CONCURRENCY = 2;
+const MAX_CONCURRENCY = 10;
 const queue = [];
+const cancelledJobIds = new Set();
 let activeCount = 0;
+
+/**
+ * Marks an AI job as cancelled and removes it immediately if it is still queued.
+ *
+ * @param {string} jobId
+ * @returns {boolean} True if removed from the pending queue before starting.
+ */
+export function markJobCancelled(jobId) {
+  if (!jobId) return false;
+  cancelledJobIds.add(jobId);
+  const idx = queue.findIndex((item) => item.jobId === jobId);
+  if (idx >= 0) {
+    queue.splice(idx, 1);
+    cancelledJobIds.delete(jobId);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Checks whether an active AI job has been cancelled by a user.
+ *
+ * @param {string} jobId
+ * @returns {boolean}
+ */
+export function isJobCancelled(jobId) {
+  return Boolean(jobId && cancelledJobIds.has(jobId));
+}
 
 /**
  * Enqueues an async AI job runner function onto the bounded FIFO queue.
@@ -25,6 +54,10 @@ export function enqueueAiJob(jobId, runner) {
 function drainQueue() {
   while (activeCount < MAX_CONCURRENCY && queue.length > 0) {
     const task = queue.shift();
+    if (isJobCancelled(task.jobId)) {
+      cancelledJobIds.delete(task.jobId);
+      continue;
+    }
     activeCount += 1;
     Promise.resolve()
       .then(() => task.runner())
@@ -32,6 +65,7 @@ function drainQueue() {
         console.error(`AI worker unhandled error for job ${task.jobId}:`, err?.message || err);
       })
       .finally(() => {
+        cancelledJobIds.delete(task.jobId);
         activeCount = Math.max(0, activeCount - 1);
         if (queue.length > 0) {
           setImmediate(drainQueue);

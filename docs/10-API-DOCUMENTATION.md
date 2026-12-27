@@ -107,6 +107,7 @@ Gated by `ENABLE_EVAL_HOOKS=true` (returns `403` otherwise):
 | API-AI-08 | `POST` | `/api/boards/:boardId/ai/voice` | `editor`+ | `202` async (`8mb` JSON limit); `{ transcript?, audioBase64?, mimeType?, instructions?, mode? }` (`auto`/`diagram`/`sticky`) |
 | API-AI-09 | `POST` | `/api/boards/:boardId/ai/jobs/:jobId/undo` | `commenter`+ | Service enforces `editor`+ for canvas edits, `commenter`+ for critique; `409` if already undone |
 | API-AI-10 | `POST` | `/api/boards/:boardId/ai/jobs/:jobId/redo` | `commenter`+ | Re-applies previously undone AI edit; `409` if not undone |
+| API-AI-11 | `POST` | `/api/boards/:boardId/ai/jobs/:jobId/cancel` | `viewer`+ | Cancels a `queued` or `running` job; strictly requester-only (`403` for other users, `404` if missing, `409` if already finished) |
 
 ## 4. WebSocket Endpoints
 - `/ws/boards/:boardId` — Realtime Yjs sync, presence, cursors, comment events, AI progress, access updates.

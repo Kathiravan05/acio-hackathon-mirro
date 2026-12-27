@@ -15,6 +15,7 @@ import {
   getAiJobController,
   undoAiJobController,
   redoAiJobController,
+  cancelAiJobController,
   getAiUsageController,
 } from './ai.controller.js';
 
@@ -30,6 +31,7 @@ router.post('/api/boards/:boardId/ai/summarize', requireBoardAccess('viewer'), a
 router.post('/api/boards/:boardId/ai/critique', requireBoardAccess('commenter'), asyncHandler(critiqueController));
 router.post('/api/boards/:boardId/ai/voice', requireBoardAccess('editor'), asyncHandler(voiceController));
 
+router.post('/api/boards/:boardId/ai/jobs/:jobId/cancel', requireBoardAccess('viewer'), asyncHandler(cancelAiJobController));
 router.post('/api/boards/:boardId/ai/jobs/:jobId/undo', requireBoardAccess('commenter'), asyncHandler(undoAiJobController));
 router.post('/api/boards/:boardId/ai/jobs/:jobId/redo', requireBoardAccess('commenter'), asyncHandler(redoAiJobController));
 

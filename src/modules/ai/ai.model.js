@@ -151,6 +151,41 @@ export async function findAiJobById(boardId, jobId) {
   return normalizeJobRow(rows?.[0] || null);
 }
 
+const STALE_AI_JOB_MS = 3 * 60 * 1000;
+
+/**
+ * Marks orphaned queued/running AI jobs as failed (e.g., after a restart or stalled request)
+ * so boards never remain permanently locked in an "AI in progress" state.
+ *
+ * @param {{ boardId?: string | null, maxAgeMs?: number, reason?: string }} [options]
+ * @returns {Promise<number>} Number of jobs marked failed.
+ */
+export async function failStaleAiJobs({
+  boardId = null,
+  maxAgeMs = STALE_AI_JOB_MS,
+  reason = 'AI job timed out or the server restarted before completion. Please retry.',
+} = {}) {
+  const now = Date.now();
+  const cutoff = now - Math.max(0, Number(maxAgeMs) || 0);
+  const params = [reason.slice(0, 500), now, now, cutoff];
+  let where = `status IN ('queued', 'running') AND updated_at <= ?`;
+  if (boardId) {
+    where = `board_id = ? AND ${where}`;
+    params.splice(3, 0, boardId);
+  }
+  const [result] = await pool.query(
+    `UPDATE ai_jobs
+     SET status = 'failed',
+         stage = 'Timed out',
+         error_message = ?,
+         updated_at = ?,
+         completed_at = ?
+     WHERE ${where}`,
+    params,
+  );
+  return Number(result?.affectedRows || 0);
+}
+
 /**
  * Lists recent AI jobs for a board (newest first).
  *

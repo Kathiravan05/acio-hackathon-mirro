@@ -48,7 +48,7 @@ For the concise architectural summary, read [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 ---
 
-## Quick Start
+## Setup
 
 ```bash
 cd acio-hackathon-mirro
@@ -58,9 +58,11 @@ mysql -u root -p mirro < sql/schema.sql
 npm start
 ```
 
-Server starts at `http://localhost:3000` (default `--max-old-space-size=256`; use `npm run start:lowmem` for 160 MB).
+Server starts at `http://localhost:3000` (default `--max-old-space-size=256`; use `npm run start:lowmem` for 160 MB on tight shared hosting).
 
-### Key Environment Variables
+### Environment Configuration ([`.env.example`](./.env.example))
+
+Copy [`.env.example`](./.env.example) to `.env` and fill in your values (never commit `.env` or `.env.test` with real secrets):
 
 | Variable | Purpose |
 | --- | --- |
@@ -68,10 +70,45 @@ Server starts at `http://localhost:3000` (default `--max-old-space-size=256`; us
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | MySQL 8+ / MariaDB connection |
 | `ENABLE_EVAL_HOOKS` | Set `true` to enable `POST /api/eval/session` automated evaluation hook |
 | `GEMINI_API_KEY` | Server-side key enabling M6 AI Facilitator jobs |
-| `AI_MODEL`, `AI_MAX_OBJECTS` | Optional Gemini model override and safety cap |
+| `AI_MODEL`, `AI_MAX_OBJECTS` | Optional Gemini model override (`gemini-helium`) and object safety cap |
 | `REDIS_URL`, `REDIS_CHANNEL_PREFIX` | Optional Redis Pub/Sub relay (`rediss://` for TLS providers such as Upstash) |
 
-Never commit `.env` or `.env.test` files containing real credentials.
+---
+
+## Test Logins
+
+No live passwords are committed to this repository. Reviewers can test all roles in either of two ways:
+
+1. **Manual Review (Browser):** Open `/signup` to register freely, create a board, and invite additional accounts from the **Share** modal with any role (`owner`, `editor`, `commenter`, `viewer`).
+2. **Automated Evaluation (All 4 Roles in One Call):** Enable `ENABLE_EVAL_HOOKS=true` and call `POST /api/eval/session` to spin up a fresh board and receive `{ board_id, owner_token, editor_token, commenter_token, viewer_token }` for `Authorization: Bearer <token>` requests (documented in [docs/10-API-DOCUMENTATION.md](./docs/10-API-DOCUMENTATION.md)).
+
+*(Optional reviewer template — create these on your live deployment via `/signup` and share credentials only in your private submission notes, not in Git:)*
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Owner | `test-owner@gmail.com` | `1234567890` |
+| Editor | `test-editor@gmail.com` | `1234567890` |
+| Commenter | `test-commenter@gmail.com` | `1234567890` |
+| Viewer | `test-viewer@gmail.com` | `1234567890` |
+
+---
+
+## AI Usage Log
+
+### In-App Runtime Logging (Per AI Job)
+Every M6 and bonus AI job persists usage metadata in MySQL (`ai_jobs`):
+- **Logged fields:** `task_type` (`cluster` / `diagram` / `summarize` / `critique` / `voice`), `user_id`, `status`, `model`, `prompt_tokens`, `output_tokens`, `total_tokens`, `latency_ms`, `error_message`, `created_at`, and `completed_at`.
+- **Audit trail:** Applied, undone, and redone AI runs are also logged in `activity_logs` and shown with an `AI` badge in the board **Activity Log** drawer.
+- **API summary:** `GET /api/boards/:boardId/ai/usage` returns total runs, completed/failed counts, summed tokens, average latency, and per-task breakdown.
+
+### Development AI Assistance Log
+
+| Area | How AI Was Used | Review / Verification |
+| --- | --- | --- |
+| **M6 Backend (`src/modules/ai/*`)** | Built validation, overlap-aware cluster layout, Gemini Interactions API adapter, async worker queue, and service/controller/routes | Reviewed manually; verified with `node --check` and `tests/unit/ai-facilitator.test.js` (`10/10` passing) |
+| **M6 Realtime CRDT & Global Undo** | Added `applyAiMutation` in `realtime.rooms.js` and inverse-op Undo/Redo endpoints so AI edits merge cleanly without overwriting peer edits | Verified field-level merge and revert logic via unit tests |
+| **Voice, Critique & AI Drawer** | Built `public/js/components/ai-facilitator.js`, `ai-facilitator.css`, contextual job titles, `By You` / `By <Name>` attribution, requester-only **Cancel**, per-user button locking with live timer, animated progress bar, 3s polling fallback, startup orphan cleanup, instant error/429 surfacing (no artificial timeouts, concurrency `10`), and voice diagram auto-intent detection | Checked syntax with `node --check` and verified with `10/10` unit tests |
+| **Documentation Suite (`docs/`, `README.md`, `ARCHITECTURE.md`)** | Generated 16 technical docs, 31 UML sequence diagrams, ERD, and GitHub-safe Mermaid diagrams from actual source files | Validated 51 Mermaid blocks, 17 SQL table names, internal links, and secret scan (0 errors, 0 warnings) |
 
 ---
 

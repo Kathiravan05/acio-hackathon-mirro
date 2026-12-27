@@ -82,29 +82,33 @@ function formatGeminiError(err) {
     out.status = 429;
     return out;
   }
+  if (status === 504 || /timed out|timeout|ABORT_ERR/i.test(msg)) {
+    const out = new Error(msg.slice(0, 240));
+    out.status = 504;
+    return out;
+  }
   const out = new Error(msg.slice(0, 360));
   out.status = status >= 400 && status < 600 ? status : 502;
   return out;
 }
 
 /**
- * Executes a structured JSON interaction with exponential backoff on transient failures.
+ * Executes a structured JSON interaction and surfaces API errors (including 429/quota)
+ * immediately without artificial request timeouts.
  *
  * @param {object} params
  * @param {string} params.systemInstruction
  * @param {string} params.prompt
  * @param {object} params.schema - JSON Schema using lowercase primitive types.
- * @param {number} [params.maxRetries=2]
  * @returns {Promise<object>} Parsed JSON response.
  */
-async function callStructuredJson({ systemInstruction, prompt, schema, maxRetries = 2 }) {
+async function callStructuredJson({ systemInstruction, prompt, schema }) {
   const { client, model } = getGeminiClient();
-  let lastErr = null;
   const startedAt = Date.now();
 
-  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-    try {
-      const interaction = await client.interactions.create({
+  try {
+    const interaction = await client.interactions.create(
+      {
         model,
         input: prompt,
         system_instruction: systemInstruction,
@@ -114,52 +118,48 @@ async function callStructuredJson({ systemInstruction, prompt, schema, maxRetrie
           mime_type: 'application/json',
           schema,
         },
-      });
-      const text = String(interaction?.output_text || '').trim();
-      if (!text) {
-        throw new Error('AI returned an empty response.');
-      }
-      const rawUsage = interaction?.usage || interaction?.usage_metadata || {};
-      const promptTokens = Math.max(0, Math.round(Number(
-        rawUsage.total_input_tokens ?? rawUsage.input_tokens ?? rawUsage.prompt_token_count ?? rawUsage.prompt_tokens ?? 0,
-      ) || 0));
-      const outputTokens = Math.max(0, Math.round(Number(
-        rawUsage.total_output_tokens ?? rawUsage.output_tokens ?? rawUsage.candidates_token_count ?? rawUsage.completion_tokens ?? 0,
-      ) || 0));
-      const totalTokens = Math.max(
-        promptTokens + outputTokens,
-        Math.round(Number(rawUsage.total_tokens ?? rawUsage.total_token_count ?? 0) || 0),
-      );
-      return {
-        data: JSON.parse(text),
-        usage: {
-          model,
-          promptTokens,
-          outputTokens,
-          totalTokens,
-          latencyMs: Math.max(0, Date.now() - startedAt),
-        },
-      };
-    } catch (err) {
-      lastErr = err;
-      const status = Number(err?.status || err?.statusCode || 0);
-      const retryable = status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
-      if (!retryable || attempt === maxRetries) {
-        break;
-      }
-      const delayMs = 600 * Math.pow(2, attempt);
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      },
+      {
+        retries: { strategy: 'none' },
+        retry_codes: [],
+      },
+    );
+    const text = String(interaction?.output_text || '').trim();
+    if (!text) {
+      throw new Error('AI returned an empty response.');
     }
+    const rawUsage = interaction?.usage || interaction?.usage_metadata || {};
+    const promptTokens = Math.max(0, Math.round(Number(
+      rawUsage.total_input_tokens ?? rawUsage.input_tokens ?? rawUsage.prompt_token_count ?? rawUsage.prompt_tokens ?? 0,
+    ) || 0));
+    const outputTokens = Math.max(0, Math.round(Number(
+      rawUsage.total_output_tokens ?? rawUsage.output_tokens ?? rawUsage.candidates_token_count ?? rawUsage.completion_tokens ?? 0,
+    ) || 0));
+    const totalTokens = Math.max(
+      promptTokens + outputTokens,
+      Math.round(Number(rawUsage.total_tokens ?? rawUsage.total_token_count ?? 0) || 0),
+    );
+    return {
+      data: JSON.parse(text),
+      usage: {
+        model,
+        promptTokens,
+        outputTokens,
+        totalTokens,
+        latencyMs: Math.max(0, Date.now() - startedAt),
+      },
+    };
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    formatted.usage = {
+      model,
+      promptTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      latencyMs: Math.max(0, Date.now() - startedAt),
+    };
+    throw formatted;
   }
-  const formatted = formatGeminiError(lastErr);
-  formatted.usage = {
-    model,
-    promptTokens: 0,
-    outputTokens: 0,
-    totalTokens: 0,
-    latencyMs: Math.max(0, Date.now() - startedAt),
-  };
-  throw formatted;
 }
 
 /**
@@ -375,21 +375,27 @@ export async function transcribeAudioWithGemini(audioBase64, mimeType) {
   const model = 'gemini-3.5-transcribe';
   const startedAt = Date.now();
   try {
-    const interaction = await client.interactions.create({
-      model,
-      input: [
-        {
-          type: 'audio',
-          data: audioBase64,
-          mime_type: mimeType || 'audio/webm',
-        },
-        {
-          type: 'text',
-          text: 'Transcribe this audio accurately. Return only the spoken words.',
-        },
-      ],
-      store: false,
-    });
+    const interaction = await client.interactions.create(
+      {
+        model,
+        input: [
+          {
+            type: 'audio',
+            data: audioBase64,
+            mime_type: mimeType || 'audio/webm',
+          },
+          {
+            type: 'text',
+            text: 'Transcribe this audio accurately. Return only the spoken words.',
+          },
+        ],
+        store: false,
+      },
+      {
+        retries: { strategy: 'none' },
+        retry_codes: [],
+      },
+    );
     const transcript = String(interaction?.output_text || '').trim();
     if (!transcript) {
       throw new Error('Could not detect any speech in the recorded audio.');

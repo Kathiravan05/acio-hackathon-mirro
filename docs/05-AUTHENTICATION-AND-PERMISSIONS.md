@@ -84,7 +84,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant Client as Browser Client
-    participant MW as auth.middleware.js
+    participant MW as Auth Middleware
     participant DB as MySQL
     participant Svc as Board Feature Service
 

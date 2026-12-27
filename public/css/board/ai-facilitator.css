@@ -305,6 +305,11 @@
   background: #fef2f2;
 }
 
+.ai-job-card.cancelled {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
 .ai-job-head {
   display: flex;
   align-items: center;
@@ -335,8 +340,19 @@
 
 .ai-job-status.running,
 .ai-job-status.queued {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   background: #dbeafe;
   color: #1d4ed8;
+}
+
+.ai-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2563eb;
+  animation: ai-pulse 1s ease-in-out infinite;
 }
 
 .ai-job-status.completed {
@@ -347,6 +363,11 @@
 .ai-job-status.failed {
   background: #fee2e2;
   color: #b91c1c;
+}
+
+.ai-job-status.cancelled {
+  background: #e2e8f0;
+  color: #475569;
 }
 
 .ai-job-context {
@@ -380,6 +401,23 @@
   height: 100%;
   background: #2563eb;
   transition: width 0.25s ease;
+}
+
+.ai-progress-fill.active {
+  background: repeating-linear-gradient(
+    -45deg,
+    #2563eb,
+    #2563eb 8px,
+    #60a5fa 8px,
+    #60a5fa 16px
+  );
+  background-size: 28px 28px;
+  animation: ai-bar-move 0.9s linear infinite;
+}
+
+@keyframes ai-bar-move {
+  from { background-position: 0 0; }
+  to { background-position: 28px 0; }
 }
 
 .ai-job-footer {
@@ -418,6 +456,17 @@
 .ai-job-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.ai-job-btn.cancel {
+  border-color: #fecaca;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.ai-job-btn.cancel:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #fca5a5;
 }
 
 .ai-summary-box {

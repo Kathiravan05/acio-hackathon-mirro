@@ -807,7 +807,7 @@ async function init() {
         },
         onToast: showToast,
       });
-      aiFacilitatorCtrl.setRole(board.role);
+      aiFacilitatorCtrl.setRole(board.role, me.user?.id || '');
       aiFacilitatorCtrl.loadJobs();
     }
 

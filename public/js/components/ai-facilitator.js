@@ -97,6 +97,7 @@ function createAiFacilitatorController({
   onToast = () => {},
 }) {
   let role = 'viewer';
+  let currentUserId = '';
   let canEdit = false;
   let canComment = false;
   let activeTab = 'cluster';
@@ -119,6 +120,7 @@ function createAiFacilitatorController({
   let isSubmitting = false;
   let submitStartedAt = 0;
   let activeTimerId = null;
+  let pollTimerId = null;
 
   // Voice recording state (SpeechRecognition + MediaRecorder fallback for Gemini transcription)
   let isRecording = false;
@@ -135,8 +137,11 @@ function createAiFacilitatorController({
   let lastLocalEditAt = 0;
   let lastAiRedoStack = [];
 
-  function setRole(nextRole) {
+  function setRole(nextRole, nextUserId) {
     role = String(nextRole || 'viewer');
+    if (nextUserId !== undefined) {
+      currentUserId = String(nextUserId || '');
+    }
     canEdit = role === 'owner' || role === 'editor';
     canComment = canEdit || role === 'commenter';
     if (!canEdit && activeTab !== 'summarize' && !(canComment && activeTab === 'critique')) {
@@ -175,7 +180,26 @@ function createAiFacilitatorController({
   }
 
   function isAiBusy() {
-    return isSubmitting || jobs.some((j) => j.status === 'queued' || j.status === 'running');
+    return jobs.some((j) => j.status === 'queued' || j.status === 'running');
+  }
+
+  function getMyActiveJob() {
+    if (!currentUserId) return null;
+    return jobs.find((j) => (
+      (j.status === 'queued' || j.status === 'running')
+      && String(j.userId || '') === currentUserId
+    )) || null;
+  }
+
+  function isMyAiBusy() {
+    return isSubmitting || Boolean(getMyActiveJob());
+  }
+
+  function getMyBusyLabel() {
+    const mine = getMyActiveJob();
+    const startMs = Number(mine?.createdAt || submitStartedAt || 0);
+    const elapsed = startMs > 0 ? formatElapsedLabel(Date.now() - startMs, { decimals: false }) : '0s';
+    return `AI in progress... (${elapsed})`;
   }
 
   function formatElapsedLabel(ms, { decimals = true } = {}) {
@@ -189,29 +213,22 @@ function createAiFacilitatorController({
     return decimals ? `${totalSec.toFixed(1)}s` : `${Math.floor(totalSec)}s`;
   }
 
-  function getActiveJob() {
-    return jobs.find((j) => j.status === 'queued' || j.status === 'running') || null;
-  }
-
-  function getActiveElapsedMs() {
-    const active = getActiveJob();
-    const startMs = Number(active?.createdAt || submitStartedAt || 0);
-    return startMs > 0 ? Math.max(0, Date.now() - startMs) : 0;
-  }
-
-  function getBusyButtonLabel() {
-    return `AI in progress... (${formatElapsedLabel(getActiveElapsedMs(), { decimals: false })})`;
+  function getJobUserLabel(job) {
+    if (currentUserId && String(job?.userId || '') === currentUserId) {
+      return 'You';
+    }
+    return String(job?.userName || 'System').trim() || 'System';
   }
 
   function updateElapsedLabels() {
     if (!backdropEl) return;
-    if (isAiBusy()) {
-      const btnText = getBusyButtonLabel();
-      if (clusterSubmitBtn) clusterSubmitBtn.textContent = btnText;
-      if (diagramSubmitBtn) diagramSubmitBtn.textContent = btnText;
-      if (summarySubmitBtn) summarySubmitBtn.textContent = btnText;
-      if (critiqueSubmitBtn) critiqueSubmitBtn.textContent = btnText;
-      if (voiceSubmitBtn) voiceSubmitBtn.textContent = btnText;
+    if (isMyAiBusy()) {
+      const label = getMyBusyLabel();
+      if (clusterSubmitBtn) clusterSubmitBtn.textContent = label;
+      if (diagramSubmitBtn) diagramSubmitBtn.textContent = label;
+      if (summarySubmitBtn) summarySubmitBtn.textContent = label;
+      if (critiqueSubmitBtn) critiqueSubmitBtn.textContent = label;
+      if (voiceSubmitBtn) voiceSubmitBtn.textContent = label;
     }
     if (jobsListEl) {
       const nodes = jobsListEl.querySelectorAll('[data-ai-elapsed-start]');
@@ -229,12 +246,25 @@ function createAiFacilitatorController({
       clearInterval(activeTimerId);
       activeTimerId = null;
     }
+    if (pollTimerId) {
+      clearInterval(pollTimerId);
+      pollTimerId = null;
+    }
   }
 
   function syncElapsedTimer() {
     if (backdropEl && isAiBusy()) {
       if (!activeTimerId) {
         activeTimerId = setInterval(updateElapsedLabels, 200);
+      }
+      if (!pollTimerId) {
+        pollTimerId = setInterval(() => {
+          if (backdropEl && isAiBusy()) {
+            loadJobs();
+          } else {
+            stopElapsedTimer();
+          }
+        }, 3000);
       }
     } else {
       stopElapsedTimer();
@@ -331,6 +361,32 @@ function createAiFacilitatorController({
     }
   }
 
+  function canCancelJob(job) {
+    return Boolean(
+      job
+      && (job.status === 'queued' || job.status === 'running')
+      && currentUserId
+      && String(job.userId || '') === currentUserId,
+    );
+  }
+
+  async function runCancelJob(jobId) {
+    if (!jobId) return false;
+    try {
+      const res = await api(
+        `/api/boards/${encodeURIComponent(boardId)}/ai/jobs/${encodeURIComponent(jobId)}/cancel`,
+        { method: 'POST' },
+      );
+      if (res?.job) upsertJob(res.job);
+      onToast('AI task cancelled.');
+      return true;
+    } catch (err) {
+      onToast(err.message || 'Could not cancel AI task.');
+      await loadJobs();
+      return false;
+    }
+  }
+
   async function tryUndoLatestAi(hasLocalUndo = false) {
     const job = getLatestUndoableAiJob(hasLocalUndo);
     if (!job) return false;
@@ -362,8 +418,8 @@ function createAiFacilitatorController({
   function updateSelectionSummary() {
     if (!selectionBoxEl || !clusterSubmitBtn) return;
     const ids = getSelectedStickyIds();
-    const busy = isAiBusy();
-    clusterSubmitBtn.textContent = busy ? getBusyButtonLabel() : 'Cluster Selected Stickies';
+    const myBusy = isMyAiBusy();
+    clusterSubmitBtn.textContent = myBusy ? getMyBusyLabel() : 'Cluster Selected Stickies';
     if (!canEdit) {
       selectionBoxEl.className = 'ai-selection-box';
       selectionBoxEl.textContent = 'Editor role is required to cluster sticky notes.';
@@ -378,27 +434,25 @@ function createAiFacilitatorController({
       clusterSubmitBtn.disabled = true;
     } else {
       selectionBoxEl.className = 'ai-selection-box ready';
-      selectionBoxEl.textContent = busy
-        ? `${ids.length} sticky notes selected. Waiting for current AI task to finish...`
-        : `${ids.length} sticky notes selected and ready to cluster.`;
-      clusterSubmitBtn.disabled = busy;
+      selectionBoxEl.textContent = `${ids.length} sticky notes selected and ready to cluster.`;
+      clusterSubmitBtn.disabled = myBusy;
     }
   }
 
   function syncRoleUI() {
     if (!backdropEl) return;
-    const busy = isAiBusy();
-    const busyLabel = busy ? getBusyButtonLabel() : '';
+    const myBusy = isMyAiBusy();
+    const myBusyLabel = myBusy ? getMyBusyLabel() : '';
     if (clusterSubmitBtn) {
       updateSelectionSummary();
     }
     if (diagramSubmitBtn) {
-      diagramSubmitBtn.disabled = !canEdit || busy;
-      diagramSubmitBtn.textContent = busy ? busyLabel : 'Generate Diagram';
+      diagramSubmitBtn.disabled = !canEdit || myBusy;
+      diagramSubmitBtn.textContent = myBusy ? myBusyLabel : 'Generate Diagram';
     }
     if (summarySubmitBtn) {
-      summarySubmitBtn.disabled = busy;
-      summarySubmitBtn.textContent = busy ? busyLabel : 'Summarize Board';
+      summarySubmitBtn.disabled = myBusy;
+      summarySubmitBtn.textContent = myBusy ? myBusyLabel : 'Summarize Board';
     }
     if (summaryCanvasWrapEl) {
       summaryCanvasWrapEl.hidden = !canEdit;
@@ -407,8 +461,8 @@ function createAiFacilitatorController({
       summaryCanvasChk.checked = false;
     }
     if (critiqueSubmitBtn) {
-      critiqueSubmitBtn.disabled = !canComment || busy;
-      critiqueSubmitBtn.textContent = busy ? busyLabel : 'Critique System Design';
+      critiqueSubmitBtn.disabled = !canComment || myBusy;
+      critiqueSubmitBtn.textContent = myBusy ? myBusyLabel : 'Critique System Design';
     }
     if (critiqueNoteEl) {
       critiqueNoteEl.textContent = canComment
@@ -416,11 +470,11 @@ function createAiFacilitatorController({
         : 'Commenter role or higher is required to post AI critique comments.';
     }
     if (voiceSubmitBtn) {
-      voiceSubmitBtn.disabled = !canEdit || busy;
-      voiceSubmitBtn.textContent = busy ? busyLabel : 'Create from Voice';
+      voiceSubmitBtn.disabled = !canEdit || myBusy;
+      voiceSubmitBtn.textContent = myBusy ? myBusyLabel : 'Create from Voice';
     }
     if (voiceRecordBtn) {
-      voiceRecordBtn.disabled = !canEdit || (busy && !isRecording);
+      voiceRecordBtn.disabled = !canEdit || (myBusy && !isRecording);
     }
     syncElapsedTimer();
   }
@@ -699,8 +753,9 @@ function createAiFacilitatorController({
     }
 
     for (const job of jobs) {
+      const isJobActive = job.status === 'queued' || job.status === 'running';
       const card = document.createElement('div');
-      card.className = `ai-job-card ${job.status === 'failed' ? 'failed' : ''}`;
+      card.className = `ai-job-card ${job.status === 'failed' ? 'failed' : ''} ${job.status === 'cancelled' ? 'cancelled' : ''}`.trim();
 
       const head = document.createElement('div');
       head.className = 'ai-job-head';
@@ -711,7 +766,14 @@ function createAiFacilitatorController({
 
       const status = document.createElement('span');
       status.className = `ai-job-status ${job.status}`;
-      status.textContent = job.status === 'completed' && job.applyMeta?.undone ? 'undone' : job.status;
+      if (isJobActive) {
+        const dot = document.createElement('span');
+        dot.className = 'ai-status-dot';
+        const pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
+        status.append(dot, document.createTextNode(job.status === 'queued' ? 'queued' : `${pct}%`));
+      } else {
+        status.textContent = job.status === 'completed' && job.applyMeta?.undone ? 'undone' : job.status;
+      }
       head.append(title, status);
       card.appendChild(head);
 
@@ -727,15 +789,17 @@ function createAiFacilitatorController({
       stage.className = 'ai-job-stage';
       stage.textContent = job.status === 'failed'
         ? (job.errorMessage || 'AI task failed.')
-        : (job.stage || `${job.progress || 0}%`);
+        : job.status === 'cancelled'
+          ? 'Cancelled by user'
+          : (job.stage || `${job.progress || 0}%`);
       card.appendChild(stage);
 
-      if (job.status === 'queued' || job.status === 'running') {
+      if (isJobActive) {
         const track = document.createElement('div');
         track.className = 'ai-progress-track';
         const fill = document.createElement('div');
-        fill.className = 'ai-progress-fill';
-        fill.style.width = `${Math.max(6, Math.min(100, Number(job.progress || 0)))}%`;
+        fill.className = 'ai-progress-fill active';
+        fill.style.width = `${Math.max(12, Math.min(100, Number(job.progress || 0)))}%`;
         track.appendChild(fill);
         card.appendChild(track);
       }
@@ -761,8 +825,7 @@ function createAiFacilitatorController({
 
       const meta = document.createElement('span');
       meta.className = 'ai-job-meta';
-      const metaParts = [job.userName || 'System', formatAiRelativeTime(job.createdAt)];
-      const isJobActive = job.status === 'queued' || job.status === 'running';
+      const metaParts = [`By ${getJobUserLabel(job)}`, formatAiRelativeTime(job.createdAt)];
       if (!isJobActive && job.usage?.latencyMs > 0) {
         metaParts.push(`${(job.usage.latencyMs / 1000).toFixed(1)}s`);
       }
@@ -787,18 +850,26 @@ function createAiFacilitatorController({
       const actions = document.createElement('div');
       actions.className = 'ai-job-actions';
       const allowUndo = canUndoJob(job);
-      const busy = isAiBusy();
-      if (allowUndo && job.canUndo) {
+      if (canCancelJob(job)) {
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'ai-job-btn cancel';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.addEventListener('click', () => {
+          cancelBtn.disabled = true;
+          cancelBtn.textContent = 'Cancelling...';
+          runCancelJob(job.id);
+        });
+        actions.appendChild(cancelBtn);
+      } else if (allowUndo && job.canUndo) {
         const undoBtn = document.createElement('button');
         undoBtn.type = 'button';
         undoBtn.className = 'ai-job-btn';
         undoBtn.textContent = 'Undo';
-        undoBtn.disabled = busy;
         undoBtn.addEventListener('click', () => {
-          if (isAiBusy()) return;
           undoBtn.disabled = true;
           runUndoJob(job.id).finally(() => {
-            undoBtn.disabled = isAiBusy();
+            undoBtn.disabled = false;
           });
         });
         actions.appendChild(undoBtn);
@@ -807,12 +878,10 @@ function createAiFacilitatorController({
         redoBtn.type = 'button';
         redoBtn.className = 'ai-job-btn';
         redoBtn.textContent = 'Redo';
-        redoBtn.disabled = busy;
         redoBtn.addEventListener('click', () => {
-          if (isAiBusy()) return;
           redoBtn.disabled = true;
           runRedoJob(job.id).finally(() => {
-            redoBtn.disabled = isAiBusy();
+            redoBtn.disabled = false;
           });
         });
         actions.appendChild(redoBtn);
@@ -952,7 +1021,7 @@ function createAiFacilitatorController({
     clusterSubmitBtn.className = 'ai-submit-btn';
     clusterSubmitBtn.textContent = 'Cluster Selected Stickies';
     clusterSubmitBtn.addEventListener('click', async () => {
-      if (isAiBusy()) return;
+      if (isMyAiBusy()) return;
       const ids = getSelectedStickyIds();
       if (ids.length < 2) {
         showError('Select at least 2 sticky notes on the canvas first.');
@@ -961,7 +1030,6 @@ function createAiFacilitatorController({
       showError('');
       isSubmitting = true;
       submitStartedAt = Date.now();
-      updateActivityDot();
       syncRoleUI();
       try {
         const res = await api(`/api/boards/${encodeURIComponent(boardId)}/ai/cluster`, {
@@ -979,7 +1047,6 @@ function createAiFacilitatorController({
       } finally {
         isSubmitting = false;
         submitStartedAt = 0;
-        updateActivityDot();
         syncRoleUI();
       }
     });
@@ -1025,7 +1092,7 @@ function createAiFacilitatorController({
     diagramSubmitBtn.className = 'ai-submit-btn';
     diagramSubmitBtn.textContent = 'Generate Diagram';
     diagramSubmitBtn.addEventListener('click', async () => {
-      if (isAiBusy()) return;
+      if (isMyAiBusy()) return;
       const prompt = diagramTextarea.value.trim();
       if (prompt.length < 4) {
         showError('Describe what diagram you want to generate (at least 4 characters).');
@@ -1034,7 +1101,6 @@ function createAiFacilitatorController({
       showError('');
       isSubmitting = true;
       submitStartedAt = Date.now();
-      updateActivityDot();
       syncRoleUI();
       try {
         const res = await api(`/api/boards/${encodeURIComponent(boardId)}/ai/diagram`, {
@@ -1048,7 +1114,6 @@ function createAiFacilitatorController({
       } finally {
         isSubmitting = false;
         submitStartedAt = 0;
-        updateActivityDot();
         syncRoleUI();
       }
     });
@@ -1085,11 +1150,10 @@ function createAiFacilitatorController({
     summarySubmitBtn.className = 'ai-submit-btn';
     summarySubmitBtn.textContent = 'Summarize Board';
     summarySubmitBtn.addEventListener('click', async () => {
-      if (isAiBusy()) return;
+      if (isMyAiBusy()) return;
       showError('');
       isSubmitting = true;
       submitStartedAt = Date.now();
-      updateActivityDot();
       syncRoleUI();
       try {
         const res = await api(`/api/boards/${encodeURIComponent(boardId)}/ai/summarize`, {
@@ -1106,7 +1170,6 @@ function createAiFacilitatorController({
       } finally {
         isSubmitting = false;
         submitStartedAt = 0;
-        updateActivityDot();
         syncRoleUI();
       }
     });
@@ -1147,7 +1210,7 @@ function createAiFacilitatorController({
     critiqueSubmitBtn.className = 'ai-submit-btn';
     critiqueSubmitBtn.textContent = 'Critique System Design';
     critiqueSubmitBtn.addEventListener('click', async () => {
-      if (isAiBusy()) return;
+      if (isMyAiBusy()) return;
       if (!canComment) {
         showError('Commenter role or higher is required to run AI critique.');
         return;
@@ -1155,7 +1218,6 @@ function createAiFacilitatorController({
       showError('');
       isSubmitting = true;
       submitStartedAt = Date.now();
-      updateActivityDot();
       syncRoleUI();
       try {
         const res = await api(`/api/boards/${encodeURIComponent(boardId)}/ai/critique`, {
@@ -1169,7 +1231,6 @@ function createAiFacilitatorController({
       } finally {
         isSubmitting = false;
         submitStartedAt = 0;
-        updateActivityDot();
         syncRoleUI();
       }
     });
@@ -1232,7 +1293,7 @@ function createAiFacilitatorController({
     voiceSubmitBtn.className = 'ai-submit-btn';
     voiceSubmitBtn.textContent = 'Create from Voice';
     voiceSubmitBtn.addEventListener('click', async () => {
-      if (isAiBusy()) return;
+      if (isMyAiBusy()) return;
       if (!canEdit) {
         showError('Editor role is required to create items from voice.');
         return;
@@ -1246,7 +1307,6 @@ function createAiFacilitatorController({
       showError('');
       isSubmitting = true;
       submitStartedAt = Date.now();
-      updateActivityDot();
       syncRoleUI();
       try {
         const payload = {
@@ -1273,7 +1333,6 @@ function createAiFacilitatorController({
       } finally {
         isSubmitting = false;
         submitStartedAt = 0;
-        updateActivityDot();
         syncRoleUI();
       }
     });

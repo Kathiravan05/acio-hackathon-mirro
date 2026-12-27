@@ -4,7 +4,7 @@ This document distinguishes verified limitations, untested items, and planned im
 
 ## 1. Verified Limitations
 - **M6 AI Test Coverage Gap:** M1–M5 have full integration and Playwright E2E test suites, whereas M6 AI Facilitator and Bonus features currently have **unit tests only** (`tests/unit/ai-facilitator.test.js`: 10/10 passing). No dedicated M6 DB integration or Playwright E2E spec exists yet.
-- **Single-Process AI Worker:** `src/modules/ai/ai.worker.js` runs an in-process bounded async queue. If the Node process crashes mid-job, an in-flight `running` row in `ai_jobs` is not automatically re-queued on startup.
+- **Single-Process AI Worker:** `src/modules/ai/ai.worker.js` runs an in-process bounded async queue (`MAX_CONCURRENCY = 10`). If the Node process crashes mid-job, an in-flight `running` row in `ai_jobs` is not automatically re-queued — it is automatically marked `failed` on server startup (`failStaleAiJobs`) so it does not stay stuck as `running`.
 - **Per-Node Presence State:** When running multiple server instances with Redis Pub/Sub, CRDT updates, board events, access changes, and notifications relay across instances, but live cursor/selection presence (`realtime.presence.js`) remains in-memory per gateway node.
 - **No Aggregate AI Usage UI Panel:** Per-job latency/tokens appear in the **Recent AI Runs** footer and totals are served by `GET /api/boards/:boardId/ai/usage`, but there is no chart/table screen in the UI for aggregate usage yet.
 - **No Native Dockerfile / CI Pipeline:** Deployment is documented as a Node.js service (`npm start`); no `Dockerfile` or `.github/workflows` files exist in the repository.
