@@ -22,6 +22,13 @@ let activeFilter = sessionStorage.getItem('mirro_workspace') || 'all'; // 'all' 
 let currentUserName = '';
 let creating = false;
 let toastTimer = null;
+let notifCenter = null;
+let notifSocket = null;
+let notifReconnectTimer = null;
+let notifReconnectDelay = 2000;
+let notifStopped = false;
+let refreshInFlight = false;
+let refreshQueued = false;
 
 function showToast(msg) {
   toastEl.textContent = msg;
@@ -574,7 +581,121 @@ myActivityBtn.addEventListener('click', () => {
   });
 });
 
+function disconnectNotificationSocket() {
+  notifStopped = true;
+  if (notifReconnectTimer) {
+    clearTimeout(notifReconnectTimer);
+    notifReconnectTimer = null;
+  }
+  if (notifSocket) {
+    const ws = notifSocket;
+    notifSocket = null;
+    try {
+      ws.close();
+    } catch {
+      // Ignore close errors during navigation/logout
+    }
+  }
+}
+
+async function refreshDashboardData() {
+  if (refreshInFlight) {
+    refreshQueued = true;
+    return;
+  }
+  refreshInFlight = true;
+  try {
+    const me = await api('/api/auth/me');
+    currentUserName = me.user.name || me.user.email || '';
+    userNameEl.textContent = `${me.user.name} (${me.user.email})`;
+    allWorkspaces = me.workspaces || [];
+    allBoards = me.boards || [];
+    renderWorkspaces();
+    renderBoards();
+  } catch (err) {
+    if (err?.status === 401) {
+      disconnectNotificationSocket();
+      clearToken();
+      window.location.href = '/login';
+    }
+  } finally {
+    refreshInFlight = false;
+    if (refreshQueued) {
+      refreshQueued = false;
+      refreshDashboardData();
+    }
+  }
+}
+
+function scheduleNotificationReconnect() {
+  if (notifStopped || !getToken() || notifReconnectTimer) return;
+  const delay = notifReconnectDelay;
+  notifReconnectDelay = Math.min(15000, notifReconnectDelay * 2);
+  notifReconnectTimer = setTimeout(() => {
+    notifReconnectTimer = null;
+    connectNotificationSocket();
+  }, delay);
+}
+
+function connectNotificationSocket() {
+  const token = getToken();
+  if (notifStopped || !token || typeof WebSocket === 'undefined') return;
+  if (notifSocket && (notifSocket.readyState === WebSocket.OPEN || notifSocket.readyState === WebSocket.CONNECTING)) {
+    return;
+  }
+
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const url = `${protocol}//${window.location.host}/ws/notifications?token=${encodeURIComponent(token)}`;
+  let ws;
+  try {
+    ws = new WebSocket(url);
+  } catch {
+    scheduleNotificationReconnect();
+    return;
+  }
+  notifSocket = ws;
+
+  ws.addEventListener('open', () => {
+    notifReconnectDelay = 2000;
+  });
+
+  ws.addEventListener('message', (event) => {
+    let msg;
+    try {
+      msg = JSON.parse(String(event.data || ''));
+    } catch {
+      return;
+    }
+    if (!msg || typeof msg.type !== 'string') return;
+
+    if (msg.type === 'notification:new' && msg.notification) {
+      if (notifCenter) notifCenter.pushLive(msg.notification);
+      if (msg.notification.type === 'board_invite' || msg.notification.type === 'role_updated') {
+        refreshDashboardData();
+      }
+      return;
+    }
+
+    if (msg.type === 'boards:changed') {
+      refreshDashboardData();
+      if (msg.reason === 'removed') {
+        showToast('Access to a board was removed.');
+      }
+    }
+  });
+
+  ws.addEventListener('close', () => {
+    if (notifSocket === ws) notifSocket = null;
+    scheduleNotificationReconnect();
+  });
+
+  ws.addEventListener('error', () => {
+    // Wait for close event to trigger backoff reconnect
+  });
+}
+
 logoutBtn.addEventListener('click', async () => {
+  disconnectNotificationSocket();
   try {
     await api('/api/auth/logout', { method: 'POST' });
   } catch {
@@ -582,6 +703,20 @@ logoutBtn.addEventListener('click', async () => {
   } finally {
     clearToken();
     window.location.href = '/login';
+  }
+});
+
+window.addEventListener('beforeunload', () => {
+  disconnectNotificationSocket();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || notifStopped || !getToken()) return;
+  if (!notifSocket || notifSocket.readyState === WebSocket.CLOSED) {
+    notifReconnectDelay = 2000;
+    connectNotificationSocket();
+    refreshDashboardData();
+    if (notifCenter) notifCenter.refresh();
   }
 });
 
@@ -599,6 +734,18 @@ async function init() {
     allBoards = me.boards || [];
     renderWorkspaces();
     renderBoards();
+
+    if (typeof createNotificationCenter === 'function') {
+      notifCenter = createNotificationCenter({
+        buttonEl: document.getElementById('notifBtn'),
+        badgeEl: document.getElementById('notifBadge'),
+        popoverEl: document.getElementById('notifPopover'),
+        onToast: showToast,
+      });
+      notifCenter.refresh();
+    }
+
+    connectNotificationSocket();
 
     try {
       const tplData = await api('/api/templates');

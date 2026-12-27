@@ -2,7 +2,7 @@
  * Mirro backend entrypoint.
  * Loads environment variables, starts shared HTTP + WebSocket server, and pings MySQL.
  */
-import 'dotenv/config';
+import './src/config/env.js';
 import http from 'http';
 import app from './src/app.js';
 import { HOST, PORT, DB_CONFIG } from './src/config/env.js';

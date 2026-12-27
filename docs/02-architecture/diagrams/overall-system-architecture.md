@@ -13,7 +13,7 @@ flowchart TD
   subgraph Backend["Node.js 22 + Express 5 + ws (server.js + src/)"]
     Entry["server.js + src/app.js"]
     MW["Middleware<br/>requireAuth, requireBoardRole, asyncHandler, errorMiddleware"]
-    Modules["11 Feature Modules<br/>auth, workspaces, templates, boards, objects,<br/>sharing, logs, history, health, eval, realtime"]
+    Modules["13 Feature Modules<br/>auth, workspaces, templates, boards, objects,<br/>sharing, logs, history, comments, notifications, health, eval, realtime"]
     Shared["Shared Layer<br/>config/, constants/, utils/, database/"]
     Entry --> MW
     Entry --> Modules
@@ -21,10 +21,11 @@ flowchart TD
     MW --> Shared
   end
 
-  DB[("MySQL 8 / MariaDB<br/>14 Tables + Templates")]
+  DB[("MySQL 8 / MariaDB<br/>16 Tables + Templates")]
 
   Browser -->|"HTTP JSON + Bearer Token"| Backend
-  Browser <-->|"WS /ws/boards/:boardId (Yjs + Presence)"| Backend
+  Browser <-->|"WS /ws/boards/:boardId (Yjs + Presence + Comments)"| Backend
+  Browser <-->|"WS /ws/notifications (Alerts + Board Changes)"| Backend
   Backend -->|"Parameterized SQL (mysql2 pool limit 5)"| DB
 ```
 

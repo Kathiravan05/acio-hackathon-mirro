@@ -20,7 +20,7 @@ import {
   toBool,
 } from '../../utils/validation.js';
 import { listBoardObjects } from '../objects/object.model.js';
-import { getLatestSnapshot, listUpdatesAfterSeq } from '../history/history.model.js';
+import { decodeSnapshotBlob, listUpdatesAfterSeq } from '../history/history.model.js';
 
 const OBJECT_FIELDS = [
   'id',
@@ -45,6 +45,21 @@ const OBJECT_FIELDS = [
   'textVAlign',
   'zIndex',
 ];
+
+const SPARSIFIABLE_FIELDS = new Set([
+  'rotation',
+  'textColor',
+  'fontFamily',
+  'fontSize',
+  'isBold',
+  'isItalic',
+  'bgColor',
+  'flipX',
+  'flipY',
+  'textAlign',
+  'textVAlign',
+  'zIndex',
+]);
 
 /**
  * Sanitizes an untrusted plain object from a CRDT Y.Map or DB row into a safe Mirro board object.
@@ -89,15 +104,23 @@ export function sanitizeCrdtObject(boardId, objId, raw) {
 }
 
 /**
- * Writes normalized object fields into a Y.Map only when values changed (prevents noisy CRDT deltas).
+ * Writes normalized object fields into a Y.Map sparsely and only when values change.
+ * Defaulted style/layer fields and redundant id/boardId keys are omitted on initial creation
+ * (sanitizeCrdtObject / normalizeClientObject restore all defaults on read).
  *
  * @param {Y.Map<unknown>} objMap
  * @param {object} cleanObj
  */
 export function writeObjectToYMap(objMap, cleanObj) {
+  const def = DEFAULT_OBJECT_STYLE[cleanObj.type];
   for (const key of OBJECT_FIELDS) {
-    if (objMap.get(key) !== cleanObj[key]) {
-      objMap.set(key, cleanObj[key]);
+    const val = cleanObj[key];
+    if (!objMap.has(key)) {
+      if (key === 'id' || key === 'boardId') continue;
+      if (def && SPARSIFIABLE_FIELDS.has(key) && val === def[key]) continue;
+    }
+    if (objMap.get(key) !== val) {
+      objMap.set(key, val);
     }
   }
 }
@@ -126,74 +149,131 @@ export function yEntryToPlainObject(boardId, objId, entry) {
  * @returns {Promise<{name: string, bgColor: string, seqNum: number, fromSnapshot: boolean}>}
  */
 export async function seedRoomDocFromDb(boardId, ydoc) {
-  const [boardRows] = await pool.query(
-    'SELECT name, bg_color AS bgColor FROM boards WHERE id = ?',
-    [boardId],
-  );
-  const boardRow = boardRows[0] || null;
-
-  // M4 fast-path: hydrate from latest compacted Yjs snapshot + newer incremental updates
-  let snapshot = null;
+  // Single round-trip fetches board metadata, latest snapshot, and whether incremental updates exist
+  let boardSnapRows;
   try {
-    snapshot = await getLatestSnapshot(boardId);
+    const [rows] = await pool.query(
+      `SELECT b.name AS boardName, b.bg_color AS bgColor,
+              s.seq_num AS snapSeqNum, s.state_blob AS stateBlob,
+              EXISTS(
+                SELECT 1 FROM board_updates u
+                WHERE u.board_id = b.id AND u.seq_num > COALESCE(s.seq_num, 0)
+              ) AS hasUpdates
+       FROM boards b
+       LEFT JOIN board_snapshots s ON s.board_id = b.id
+       WHERE b.id = ?`,
+      [boardId],
+    );
+    boardSnapRows = rows;
   } catch {
-    snapshot = null;
+    const [fallbackRows] = await pool.query(
+      'SELECT name AS boardName, bg_color AS bgColor FROM boards WHERE id = ?',
+      [boardId],
+    );
+    boardSnapRows = fallbackRows;
   }
 
-  if (snapshot && snapshot.stateBlob && snapshot.stateBlob.length > 0) {
-    let updates = [];
-    try {
-      updates = await listUpdatesAfterSeq(boardId, snapshot.seqNum);
-    } catch {
-      updates = [];
-    }
+  const row = boardSnapRows?.[0] || null;
+  const boardRow = row ? { name: row.boardName, bgColor: row.bgColor } : null;
+  const snapSeqNum = Number(row?.snapSeqNum || 0);
+  const rawBlob = row?.stateBlob ? Buffer.from(row.stateBlob) : null;
 
-    const tempDoc = new Y.Doc();
+  if (rawBlob && rawBlob.length > 0) {
+    const updates = row?.hasUpdates
+      ? await listUpdatesAfterSeq(boardId, snapSeqNum).catch(() => [])
+      : [];
     try {
-      Y.applyUpdate(tempDoc, new Uint8Array(snapshot.stateBlob));
-      let maxSeq = snapshot.seqNum;
-      const validBlobs = [];
-      for (const u of updates) {
-        if (u.updateBlob && u.updateBlob.length > 0) {
-          validBlobs.push(new Uint8Array(u.updateBlob));
-          if (u.seqNum > maxSeq) maxSeq = u.seqNum;
+      const snapshotBytes = decodeSnapshotBlob(rawBlob);
+      if (updates.length === 0) {
+        // Fast path: apply snapshot directly once and reuse its bytes as cached sync state
+        Y.applyUpdate(ydoc, new Uint8Array(snapshotBytes), { source: 'db-seed' });
+        const hasMissingClockDeps = Boolean(
+          ydoc.store?.pendingStructs?.missing?.size > 0
+          || ydoc.store?.pendingDs,
+        );
+        if (hasMissingClockDeps) {
+          throw new Error('Snapshot has missing Yjs clock dependencies');
         }
-      }
-      if (validBlobs.length > 0) {
-        Y.applyUpdate(tempDoc, Y.mergeUpdates(validBlobs));
-      }
 
-      // If any incremental delta depends on clock ticks missing from the snapshot,
-      // fall back to normalized board_objects rows so no saved object is ever hidden.
-      const hasMissingClockDeps = Boolean(
-        tempDoc.store?.pendingStructs?.missing?.size > 0
-        || tempDoc.store?.pendingDs,
-      );
-      if (hasMissingClockDeps) {
-        throw new Error('Snapshot update log has missing Yjs clock dependencies');
-      }
+        const metaMap = ydoc.getMap('meta');
+        const boardName = boardRow ? String(boardRow.name || '') : String(metaMap.get('name') || '');
+        const boardBgColor = normalizeColor(
+          boardRow ? boardRow.bgColor : metaMap.get('bgColor'),
+          '#F8FAFC',
+        );
+        let metaChanged = false;
+        if (metaMap.get('name') !== boardName || metaMap.get('bgColor') !== boardBgColor) {
+          metaChanged = true;
+          ydoc.transact(() => {
+            metaMap.set('name', boardName);
+            metaMap.set('bgColor', boardBgColor);
+          }, { source: 'db-seed' });
+        }
 
-      const fullState = Y.encodeStateAsUpdate(tempDoc);
-      Y.applyUpdate(ydoc, fullState, { source: 'db-seed' });
-
-      const metaMap = ydoc.getMap('meta');
-      const boardName = boardRow ? String(boardRow.name || '') : String(metaMap.get('name') || '');
-      const boardBgColor = normalizeColor(
-        boardRow ? boardRow.bgColor : metaMap.get('bgColor'),
-        '#F8FAFC',
-      );
-      if (metaMap.get('name') !== boardName || metaMap.get('bgColor') !== boardBgColor) {
-        ydoc.transact(() => {
-          metaMap.set('name', boardName);
-          metaMap.set('bgColor', boardBgColor);
-        }, { source: 'db-seed' });
+        return {
+          name: boardName,
+          bgColor: boardBgColor,
+          seqNum: snapSeqNum,
+          fromSnapshot: true,
+          encodedState: metaChanged ? null : snapshotBytes,
+        };
       }
 
-      return { name: boardName, bgColor: boardBgColor, seqNum: maxSeq, fromSnapshot: true };
+      const tempDoc = new Y.Doc();
+      try {
+        Y.applyUpdate(tempDoc, new Uint8Array(snapshotBytes));
+        let maxSeq = snapSeqNum;
+        const validBlobs = [];
+        for (const u of updates) {
+          if (u.updateBlob && u.updateBlob.length > 0) {
+            validBlobs.push(new Uint8Array(u.updateBlob));
+            if (u.seqNum > maxSeq) maxSeq = u.seqNum;
+          }
+        }
+        if (validBlobs.length > 0) {
+          Y.applyUpdate(tempDoc, Y.mergeUpdates(validBlobs));
+        }
+
+        // If any incremental delta depends on clock ticks missing from the snapshot,
+        // fall back to normalized board_objects rows so no saved object is ever hidden.
+        const hasMissingClockDeps = Boolean(
+          tempDoc.store?.pendingStructs?.missing?.size > 0
+          || tempDoc.store?.pendingDs,
+        );
+        if (hasMissingClockDeps) {
+          throw new Error('Snapshot update log has missing Yjs clock dependencies');
+        }
+
+        const fullState = Y.encodeStateAsUpdate(tempDoc);
+        Y.applyUpdate(ydoc, fullState, { source: 'db-seed' });
+
+        const metaMap = ydoc.getMap('meta');
+        const boardName = boardRow ? String(boardRow.name || '') : String(metaMap.get('name') || '');
+        const boardBgColor = normalizeColor(
+          boardRow ? boardRow.bgColor : metaMap.get('bgColor'),
+          '#F8FAFC',
+        );
+        let metaChanged = false;
+        if (metaMap.get('name') !== boardName || metaMap.get('bgColor') !== boardBgColor) {
+          metaChanged = true;
+          ydoc.transact(() => {
+            metaMap.set('name', boardName);
+            metaMap.set('bgColor', boardBgColor);
+          }, { source: 'db-seed' });
+        }
+
+        return {
+          name: boardName,
+          bgColor: boardBgColor,
+          seqNum: maxSeq,
+          fromSnapshot: true,
+          encodedState: metaChanged ? null : Buffer.from(fullState),
+        };
+      } finally {
+        tempDoc.destroy();
+      }
     } catch {
       // Corrupt snapshot or update blob — fall back safely to normalized SQL rows
-    } finally {
-      tempDoc.destroy();
     }
   }
 

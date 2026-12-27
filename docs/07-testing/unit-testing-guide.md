@@ -1,204 +1,93 @@
-# Mirro — Unit Testing Execution Guide
+# Mirro — Automated Testing & HTML Report Guide
 
-A practical, step-by-step guide to configuring, running, reading coverage reports, and writing unit tests in **Mirro** (`acio-hackathon-mirro`).
+A practical, step-by-step guide to configuring **`.env.test`**, running all **178** real-MySQL checks in **one command**, and viewing the generated HTML report (`tests/reports/test-report.html`).
 
 ---
 
-## 1. Testing Environment Setup
+## 1. Environment File Setup (`.env.test`)
 
-| Item | Actual Project Configuration |
-| --- | --- |
-| **Node.js Version** | `20+` (`22.24.0` used for development & `--experimental-test-coverage`) |
-| **npm Version** | `10+` |
-| **Testing Framework** | **Node.js built-in test runner (`node:test`)** + **`node:assert/strict`** (no Jest or extra packages needed) |
-| **Test Dependencies** | Zero extra `devDependencies`; runs directly with standard Node 22 + project `npm install` (`dotenv`, `express`, `mysql2`, `ws`, `yjs`) |
-| **Environment Variables for Unit Tests** | **None required.** Unit tests mock MySQL via `tests/setup/test-setup.js` and run completely offline. |
-| **Environment Variables for Live API Tests (`test:api`)** | `.env` with valid `DB_*` credentials and `ENABLE_EVAL_HOOKS=true` |
-
-Install base project packages once:
+Before running tests, copy `.env.test.example` to **`.env.test`** inside `acio-hackathon-mirro/`:
 
 ```bash
-npm install
+cp .env.test.example .env.test
 ```
+
+Configure these variables inside **`.env.test`** (`tests/setup/test-db.js` loads `.env.test` only and never falls back to `.env`):
+
+| Variable | Example / Default | Purpose |
+| --- | --- | --- |
+| `TEST_DB_HOST` | `127.0.0.1` | MySQL / MariaDB host |
+| `TEST_DB_PORT` | `3306` | MySQL / MariaDB port |
+| `TEST_DB_USER` | `root` | Database user |
+| `TEST_DB_PASSWORD` | `""` | Database password |
+| `TEST_DB_NAME` | `mirro_test` | Target test database schema |
+| `ALLOW_NON_TEST_DB` | `false` | Set **`true`** only if `TEST_DB_NAME` does not include the word `test` (e.g., single-DB cloud hosting) |
+| `ENABLE_EVAL_HOOKS` | `true` | Enables `/api/eval/session` inside isolated test runs |
+
+> **Note on `.env`:** `.env` (`DB_*`) is only used when starting the application server (`npm start` / `server.js`). All automated suites (`npm test`, `npm run test:e2e`, and `npm run test:load`) read **`.env.test`** and automatically start their own isolated test server unless `MIRRO_TEST_URL` is explicitly set.
 
 ---
 
-## 2. Unit Test Folder Structure
+## 2. Single Command to Run All Tests & Save HTML Report
 
-```text
-tests/
-├── setup/
-│   └── test-setup.js              # Registers pool mock hook + creates mock Express req/res & node:vm browser loader
-├── unit/
-│   ├── auth.test.js               # TC_AUTH_001..015 (scrypt, SHA-256 tokens, RBAC, requireAuth, requireBoardRole)
-│   ├── validation.test.js         # TC_VAL_001..012 (allowlists, bounds clamping, rotation, XSS color guard, JSON)
-│   ├── business-logic.test.js     # TC_BL_001..014 (IDs, bounds, layer ordering, mirror geometry, hidden objects)
-│   ├── client-modules.test.js     # TC_CLIENT_001..009 (public/js/core/undo.js + public/js/core/api.js + editor)
-│   ├── realtime-gateway.test.js   # TC_WS_001..007 (WS path/token auth, 401/403/404, keepalive, cleanup)
-│   ├── realtime-crdt.test.js      # TC_CRDT_001..010 + TC_SHARE_001 (sanitizer, room, merge, RBAC, DB flush, share links, 12-editor stress, activity logs)
-│   ├── realtime-client.test.js    # TC_CLIENT_RT_001..007 (yjs.min.js sync, clock/undo, offline queue & watchdog, batch, live access)
-│   └── realtime-presence.test.js  # TC_PRES_001..007 (presence sanitizer, WS cursor/selection/drag relay, badges, expiry)
-├── integration/
-│   └── database.test.js           # TC_DB_001..008 (schema.sql tables/FKs/seeds, pool config, eval gate, SQLi audit)
-├── reports/
-│   ├── test-report.html           # Auto-generated plain-English HTML report (npm test)
-│   └── test-report.md             # Auto-generated plain-English Markdown report (npm test)
-├── run-all.mjs                    # Runs all 4 sets in one command & builds HTML/Markdown reports
-├── json-reporter.mjs              # NDJSON reporter for clean terminal & report output
-├── unit.test.js                   # Quick 21-test helper smoke suite
-├── api-rbac.test.js               # End-to-end HTTP + 4-role RBAC test suite (requires running MySQL + server)
-└── QA_TEST_PLAN.md                # Detailed test case matrix and defect log
-```
-
----
-
-## 3. Running All Tests in One Command
-
-Run all **4 test sets + code coverage + plain-English reports** with a single command:
+From inside `acio-hackathon-mirro/`, run:
 
 ```bash
 npm test
 ```
 
-> **Generated Reports:** Every `npm test` run automatically saves a clean, non-technical summary to **`tests/reports/test-report.html`** (open in any web browser) and **`tests/reports/test-report.md`**. Set 4 runs live automatically if Express + MySQL + `ENABLE_EVAL_HOOKS=true` are active, or is cleanly marked `Skipped` offline without failing the run.
-
-### Running a Specific Test File (Optional)
-
-```bash
-node --test tests/unit/auth.test.js
-node --test tests/unit/validation.test.js
-node --test tests/unit/business-logic.test.js
-node --test tests/unit/client-modules.test.js
-node --test tests/unit/realtime-gateway.test.js
-node --test tests/unit/realtime-crdt.test.js
-node --test tests/unit/realtime-client.test.js
-node --test tests/unit/realtime-presence.test.js
-node --test tests/integration/database.test.js
-```
-
-> **Note:** Watch mode (`node --test --watch tests/unit/*.test.js`) is supported natively by Node 22 if desired during local development.
+That single command (`node tests/run-all.mjs`) performs everything automatically:
+1. Connects to real MySQL/MariaDB via `.env.test` and ensures all 16 schema tables exist.
+2. Runs **all 20 real-MySQL integration files (`167` tests)** across Sets 1, 2, 3, 4, and 6 with `--experimental-test-coverage` across `src/**/*.js`.
+3. Auto-starts a temporary `server.js` child process (with `ENABLE_EVAL_HOOKS=true` on a free local port) and runs **Set 5 (`tests/api-rbac.test.js`, `11` live HTTP + 4-role RBAC groups)**, then shuts it down cleanly.
+4. Saves the formatted visual report to:
+   - **`tests/reports/test-report.html`** *(open directly in any browser)*
+   - **`tests/reports/test-report.md`**
 
 ---
 
-## 4. Understanding Test Results
-
-`node --test` outputs clear per-test statuses:
-
-- **PASS (`✔`)**: All assertions in the test resolved without throwing.
-- **FAIL (`✖`)**: An assertion failed (`AssertionError`) or an unexpected exception occurred; Node prints expected vs actual diffs and the exact file/line stack trace.
-- **SKIP (`-`)**: Only occurs if `{ skip: true }` is passed explicitly (Mirro's 90 unit/integration cases have `0` skipped tests).
-
-### Example Successful Output (`npm test`)
+## 3. Test Suite Layout (`tests/`)
 
 ```text
---- Set 1 — Core Whiteboard & Helper Checks (21 Checks) ---
-  01. [PASS] (Check 01) Board roles follow owner > editor > commenter > viewer permissions
-  ...
---- Core Backend Code Coverage ---
-  Lines: 100.00% | Branches: 97.96% | Functions: 100.00%
-
-=== Final Result ===
-Total: 120 | Passed: 111 | Failed: 0 | Skipped: 9
-Saved readable HTML report : tests/reports/test-report.html
-Saved Markdown report      : tests/reports/test-report.md
+tests/
+├── setup/
+│   └── test-db.js                 # Real-MySQL test bootstrap (.env.test), strict sql_mode, browser VM loader
+├── integration/                   # 20 real-MySQL test files (167 checks)
+│   ├── core-db.test.js            # Set 1: M1-M5 core contracts (21 checks)
+│   ├── auth-core-db.test.js       # Set 2: scrypt, tokens, RBAC middleware (7 checks)
+│   ├── validation-db.test.js      # Set 2: Input & color clamping / allowlists (12 checks)
+│   ├── business-logic-db.test.js  # Set 2: Geometry, bounds, layers, frame mirror (14 checks)
+│   ├── module-core-db.test.js     # Set 2: Sharing UI, history drawer, comments UI (11 checks)
+│   ├── canvas-modules-db.test.js  # Set 2: Hit-testing & stack detection (5 checks)
+│   ├── client-modules-db.test.js  # Set 2: Client API/undo/editor VM integration (9 checks)
+│   ├── realtime-client-db.test.js # Set 2: Browser Yjs CRDT, offline queue, reconnect (10 checks)
+│   ├── schema-security-db.test.js # Set 3: 16 SQL tables, indexes, templates, SQLi checks (8 checks)
+│   ├── db-real.test.js            # Set 4: Real MySQL pool, strict ENUM, constraints (6 checks)
+│   ├── auth-db.test.js            # Set 4: Live DB auth flows (8 checks)
+│   ├── services-db.test.js        # Set 4: Service layer integration (5 checks)
+│   ├── realtime-gateway-db.test.js# Set 4: WS auth, keepalive, 4003/401/403 (10 checks)
+│   ├── realtime-crdt-db.test.js   # Set 4: Server Yjs rooms, concurrency, DB flush (11 checks)
+│   ├── realtime-presence-db.test.js# Set 4: Cursors, selections, drag relay (3 checks)
+│   ├── history-m4-db.test.js      # Set 4: Compaction, restore, TC_M4_005 2K seed (8 checks)
+│   ├── comments-m5-db.test.js     # Set 4: Comments, @mentions, notifications (8 checks)
+│   ├── m1-security-db.test.js     # Set 6: IDOR & cross-workspace privilege isolation (3 checks)
+│   ├── eval-api-db.test.js        # Set 6: Eval API contracts & live WS sync (5 checks)
+│   └── m4-restart-perf-db.test.js # Set 6: Child-process restart & TC_M4_BENCH_2000 (3 checks)
+├── api-rbac.test.js               # Set 5: 11 end-to-end HTTP + 4-role RBAC groups
+├── reports/
+│   ├── test-report.html           # Auto-generated HTML report from `npm test`
+│   └── test-report.md             # Auto-generated Markdown report from `npm test`
+├── json-reporter.mjs              # NDJSON reporter feeding tests/run-all.mjs
+└── run-all.mjs                    # Single-command unified runner
 ```
 
-### Example Failed Assertion Output
-
-```text
-✖ TC_VAL_004 | clampCoord clamps extremes and non-finite values
-  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
-  + actual - expected
-    [
-  +   100000,
-  -   999999
-    ]
-      at TestContext.<anonymous> (file:///.../tests/unit/validation.test.js:35:12)
-```
-
 ---
 
-## 5. Code Coverage Report
-
-Running `npm run test:coverage` (and `npm test`) captures Node's native `--experimental-test-coverage` metrics across core backend and realtime modules (`board.constants.js`, `auth.middleware.js`, `realtime.auth.js`, `realtime.presence.js`, `realtime.sync.js`, `board-geometry.js`, `crypto.js`, `format.js`, `validation.js`), printing **Lines**, **Branches**, and **Functions** percentages.
-
-### Verified Coverage Results (Actual Execution — `npm run test:coverage`, 88/88 PASS)
-
-| File | Line % | Branch % | Funcs % |
-| --- | --- | --- | --- |
-| `src/constants/board.constants.js` | `100.00%` | `100.00%` | `100.00%` |
-| `src/middleware/auth.middleware.js` | `100.00%` | `100.00%` | `100.00%` |
-| `src/modules/realtime/realtime.auth.js` | `100.00%` | `100.00%` | `100.00%` |
-| `src/modules/realtime/realtime.presence.js` | `100.00%` | `98.11%` | `100.00%` |
-| `src/modules/realtime/realtime.sync.js` | `100.00%` | `98.88%` | `100.00%` |
-| `src/utils/board-geometry.js` | `100.00%` | `97.12%` | `100.00%` |
-| `src/utils/crypto.js` | `100.00%` | `91.30%` | `100.00%` |
-| `src/utils/format.js` | `100.00%` | `100.00%` | `100.00%` |
-| `src/utils/validation.js` | `100.00%` | `98.82%` | `100.00%` |
-| **All covered files** | **`100.00%`** | **`97.97%`** | **`100.00%`** |
-
----
-
-## 6. Mocking and Test Data
-
-`tests/setup/test-setup.js` provides two isolation utilities:
-1. **`setMockPoolHandlers({ execute, query, getConnection })`:** Uses Node's `registerHooks` loader to intercept `src/database/pool.js` so `requireAuth()` and `requireBoardRole()` run without touching MySQL.
-2. **`loadBrowserScript(relativePath, globals)`:** Reads client files such as `public/js/core/api.js` or `public/js/core/undo.js` into a fresh `node:vm` sandbox with fake `sessionStorage`, `fetch`, and keyboard DOM nodes.
-
-> Production or local MySQL data is never modified when running `npm test` offline.
-
----
-
-## 7. Writing New Unit Tests
-
-Example: testing a helper such as `normalizeRotation(value)` from `src/utils/validation.js`:
-
-1. Choose the matching feature file (e.g., `tests/unit/validation.test.js`).
-2. Add a `test('TC_VAL_013 | ...', ...)` inside `describe(...)` covering positive, negative, and boundary cases:
-   ```js
-   import assert from 'node:assert/strict';
-   import { describe, test } from 'node:test';
-   import { normalizeRotation } from '../../src/utils/validation.js';
-
-   describe('Validation utilities', () => {
-     test('TC_VAL_013 | normalizeRotation wraps negative and overflow angles', () => {
-       assert.equal(normalizeRotation(45), 45);        // positive
-       assert.equal(normalizeRotation(-45), 315);      // negative boundary
-       assert.equal(normalizeRotation('bad'), 0);      // invalid fallback
-     });
-   });
-   ```
-3. Execute `npm test` and verify the plain-English report shows your new check passing with `0` failures.
-
----
-
-## 8. Troubleshooting Common Issues
+## 4. Troubleshooting Common Issues
 
 | Problem | Cause | Fix |
 | --- | --- | --- |
+| `Refusing destructive test operations on database ...` | `TEST_DB_NAME` doesn't contain `test` and `ALLOW_NON_TEST_DB` is false | Set `ALLOW_NON_TEST_DB=true` in `.env.test` (or use `TEST_DB_NAME=mirro_test`) |
+| Set 1–6 report `BLOCKED` | MySQL host unreachable or invalid credentials in `.env.test` | Verify `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_USER`, `TEST_DB_PASSWORD`, `TEST_DB_NAME` |
+| `Cannot find package 'dotenv'` | Dependencies not installed | Run `npm install` in `acio-hackathon-mirro/` |
 | `Unknown option --experimental-test-coverage` | Node.js older than 20 | Upgrade to Node.js `22+` (`node -v`) |
-| `Cannot find package 'dotenv'` | Missing dependencies | Run `npm install` in `acio-hackathon-mirro` |
-| `ERR_MODULE_NOT_FOUND` in test import | Incorrect relative path after refactor | Verify imports target `../../src/...` and always include `.js` extension |
-| Cross-realm `deepEqual` mismatch on `node:vm` objects | Objects created inside `vm` use a separate `Object` prototype | Normalize via `JSON.parse(JSON.stringify(val))` or assert scalar fields explicitly before `assert.deepEqual` |
-| `Error: Unexpected content type` inside Yjs in `node:vm` | Host-realm intrinsics (`Object`, `Array`, `String`, `Number`, `Map`, etc.) passed to `vm.createContext()` break Yjs `constructor` checks | Do not pass built-in JS constructors from the host realm into `vm.createContext()` |
-| Yjs warning `Add Yjs type to a document before reading data` | Reading `.get()` on a new `Y.Map` before attaching it to the `Y.Doc` | Call `objectsMap.set(id, yMap)` before reading or mutating fields on `yMap` |
-| Set 4 shows `Skipped` in `npm test` | Live server, MySQL, or `ENABLE_EVAL_HOOKS=true` is not active | Expected offline; to include Set 4 live, run `npm start` with MySQL & `ENABLE_EVAL_HOOKS=true` in `.env` |
-
----
-
-## 9. Test Execution Summary (Actual Latest Run)
-
-- **Orchestrated suite:** `npm test` (`tests/run-all.mjs`) defines all 4 sets (`118` total items across Sets 1–4) and saves `tests/reports/test-report.html` and `tests/reports/test-report.md`.
-- **Verified offline runs:** **`109 / 109` passed** (`21/21` in `node --test tests/unit.test.js` + `88/88` in `npm run test:coverage` across all 8 unit suites and `tests/integration/database.test.js`).
-- **Failed / Skipped:** **0** failed in the verified runs above, **9** Set 4 live API/RBAC groups auto-skipped offline *(automatically run when Express + MySQL + `ENABLE_EVAL_HOOKS=true` are active)*.
-- **Coverage (`npm run test:coverage`):** **100.00% line**, **97.97% branch**, **100.00% function** across 9 covered `src/` modules.
-
----
-
-## 10. Continuous Testing Recommendations
-
-> **Note:** No CI/CD workflow (`.github/workflows/`) is configured in the repository at this time.
-
-Recommended next steps:
-1. Run `npm test` locally before every commit and review `tests/reports/test-report.html`.
-2. Add a GitHub Actions workflow on pull requests that executes `npm test` (with a MySQL 8 service container and `ENABLE_EVAL_HOOKS=true` so all 4 sets run in CI).

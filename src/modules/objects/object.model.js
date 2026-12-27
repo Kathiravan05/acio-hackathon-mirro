@@ -20,7 +20,7 @@ export async function listBoardObjects(boardId) {
     `${OBJECT_SELECT_SQL}
      FROM board_objects
      WHERE board_id = ?
-     ORDER BY z_index ASC, created_at ASC, id ASC`,
+     ORDER BY z_index ASC, id ASC`,
     [boardId],
   );
   return rows;
@@ -57,10 +57,11 @@ export async function findBoardObjectSummary(boardId, objectId) {
 /**
  * Returns the current highest z_index value on a board (-1 when empty).
  * @param {string} boardId
+ * @param {import('mysql2/promise').Pool | import('mysql2/promise').PoolConnection} [executor=pool]
  * @returns {Promise<number>}
  */
-export async function getMaxBoardZIndex(boardId) {
-  const [rows] = await pool.query(
+export async function getMaxBoardZIndex(boardId, executor = pool) {
+  const [rows] = await executor.query(
     'SELECT COALESCE(MAX(z_index), -1) AS maxZ FROM board_objects WHERE board_id = ?',
     [boardId],
   );

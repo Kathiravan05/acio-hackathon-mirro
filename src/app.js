@@ -15,6 +15,8 @@ import objectRoutes from './modules/objects/object.routes.js';
 import shareRoutes from './modules/sharing/share.routes.js';
 import logRoutes from './modules/logs/log.routes.js';
 import historyRoutes from './modules/history/history.routes.js';
+import commentRoutes from './modules/comments/comment.routes.js';
+import notificationRoutes from './modules/notifications/notification.routes.js';
 import evalRoutes from './modules/eval/eval.routes.js';
 
 const app = express();
@@ -40,6 +42,8 @@ app.use(objectRoutes);
 app.use(shareRoutes);
 app.use(logRoutes);
 app.use(historyRoutes);
+app.use(commentRoutes);
+app.use(notificationRoutes);
 app.use(evalRoutes);
 
 // Global error handler (must remain last)

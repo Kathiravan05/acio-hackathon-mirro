@@ -524,6 +524,125 @@ function render() {
 
   // Draw crisp screen-space "N behind" pill badges directly on covering objects
   drawHiddenBadges(hiddenGroups, viewW, viewH);
+
+  // Highlight the object or pin currently selected in the Comments drawer (all roles)
+  drawCommentFocusHighlight();
+
+  // Draw crisp screen-space M5 comment badges on commented objects and canvas pins
+  drawCommentBadges(viewW, viewH);
+}
+
+function drawCommentFocusHighlight() {
+  const targetObjId = commentHoverObjectId || commentFocusObjectId;
+  const isHoverOnly = Boolean(commentHoverObjectId && commentHoverObjectId !== commentFocusObjectId);
+  if (targetObjId) {
+    const obj = findObj(targetObjId);
+    if (obj) {
+      const b = getBounds(obj);
+      const pad = 8;
+      const sx = (b.minX - pad) * zoom + panX;
+      const sy = (b.minY - pad) * zoom + panY;
+      const sw = Math.max(12, (b.maxX - b.minX + pad * 2) * zoom);
+      const sh = Math.max(12, (b.maxY - b.minY + pad * 2) * zoom);
+      ctx.save();
+      drawRoundedRect(sx - 4, sy - 4, sw + 8, sh + 8, 14);
+      ctx.fillStyle = isHoverOnly ? 'rgba(37, 99, 235, 0.09)' : 'rgba(37, 99, 235, 0.14)';
+      ctx.fill();
+      drawRoundedRect(sx, sy, sw, sh, 10);
+      ctx.strokeStyle = isHoverOnly ? 'rgba(37, 99, 235, 0.72)' : '#2563EB';
+      ctx.lineWidth = isHoverOnly ? 2.5 : 3;
+      ctx.setLineDash(isHoverOnly ? [6, 4] : []);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+  }
+  const targetPin = commentHoverPin || commentFocusPin;
+  const isHoverPin = Boolean(commentHoverPin && commentHoverPin !== commentFocusPin);
+  if (targetPin && targetPin.x !== null && targetPin.y !== null) {
+    const sx = Number(targetPin.x) * zoom + panX;
+    const sy = Number(targetPin.y) * zoom + panY;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sx, sy, 26, 0, Math.PI * 2);
+    ctx.fillStyle = isHoverPin ? 'rgba(37, 99, 235, 0.1)' : 'rgba(37, 99, 235, 0.16)';
+    ctx.fill();
+    ctx.strokeStyle = isHoverPin ? 'rgba(37, 99, 235, 0.72)' : '#2563EB';
+    ctx.lineWidth = isHoverPin ? 2.5 : 3;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function hitCommentBadge(clientX, clientY) {
+  if (!Array.isArray(commentBadgeHits) || commentBadgeHits.length === 0) return null;
+  const rect = canvas.getBoundingClientRect();
+  const sx = clientX - rect.left;
+  const sy = clientY - rect.top;
+  for (let i = commentBadgeHits.length - 1; i >= 0; i -= 1) {
+    const h = commentBadgeHits[i];
+    if (sx >= h.x && sx <= h.x + h.w && sy >= h.y && sy <= h.y + h.h) {
+      return h;
+    }
+  }
+  return null;
+}
+
+function drawCommentBadges(viewW, viewH) {
+  commentBadgeHits = [];
+  if (typeof getCommentPinSummary !== 'function') return;
+  const summary = getCommentPinSummary();
+  if (!summary || (summary.byObject.size === 0 && summary.canvasPins.length === 0)) return;
+
+  ctx.save();
+  ctx.font = '700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (const [objId, info] of summary.byObject.entries()) {
+    const obj = findObj(objId);
+    if (!obj) continue;
+    const b = getBounds(obj);
+    const sx = b.maxX * zoom + panX - 10;
+    const sy = b.minY * zoom + panY - 10;
+    if (sx < -40 || sx > viewW + 40 || sy < -40 || sy > viewH + 40) continue;
+
+    const label = info.hasPendingMention ? `@ ${info.count}` : `💬 ${info.count}`;
+    const w = Math.max(info.hasPendingMention ? 38 : 34, ctx.measureText(label).width + 12);
+    const h = 22;
+    const rx = sx - w / 2;
+    const ry = sy - h / 2;
+
+    ctx.fillStyle = info.hasPendingMention ? '#DC2626' : '#2563EB';
+    drawRoundedRect(rx, ry, w, h, 11);
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(label, sx, sy + 0.5);
+    commentBadgeHits.push({ x: rx, y: ry, w, h, objectId: objId, commentId: info.firstCommentId });
+  }
+
+  for (const pin of summary.canvasPins) {
+    const sx = pin.x * zoom + panX;
+    const sy = pin.y * zoom + panY;
+    if (sx < -40 || sx > viewW + 40 || sy < -40 || sy > viewH + 40) continue;
+    const r = 13;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fillStyle = pin.hasPendingMention ? '#DC2626' : (pin.authorColor || '#2563EB');
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(pin.hasPendingMention ? '@' : '💬', sx, sy + 0.5);
+    commentBadgeHits.push({ x: sx - r, y: sy - r, w: r * 2, h: r * 2, objectId: null, commentId: pin.commentId });
+  }
+
+  ctx.restore();
 }
 
 // ==========================================

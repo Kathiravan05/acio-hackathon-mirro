@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/css/board/selection-bar.css" />
   <link rel="stylesheet" href="/css/board/share-access.css" />
   <link rel="stylesheet" href="/css/board/layers-stack.css" />
+  <link rel="stylesheet" href="/css/board/comments-notifications.css" />
   <script>
     if (!sessionStorage.getItem('mirro_token')) {
       window.location.replace('/login?next=' + encodeURIComponent(window.location.pathname));
@@ -52,6 +53,13 @@
       <button type="button" id="redoBtn" class="btn-tool" title="Redo (Ctrl+Y)" disabled>↪ Redo</button>
       <button type="button" id="activityBtn" class="btn-tool" title="View board activity log">Activity</button>
       <button type="button" id="historyBtn" class="btn-tool" title="View version history &amp; restore">History</button>
+      <button type="button" id="commentsBtn" class="btn-tool comments-btn-wrap" title="View comments &amp; @mentions">Comments<span id="commentsCountBadge" class="comments-count-badge" hidden></span></button>
+      <div class="notif-wrap">
+        <button type="button" id="notifBtn" class="btn-tool notif-btn" title="Notifications" aria-label="Notifications">
+          <span aria-hidden="true">🔔</span><span id="notifBadge" class="notif-badge" hidden></span>
+        </button>
+        <div id="notifPopover" class="notif-popover" hidden role="dialog" aria-label="Notifications"></div>
+      </div>
       <button type="button" id="shareBtn" class="btn-tool">Share</button>
       <button type="button" id="logoutBtn" class="btn-tool">Sign Out</button>
     </div>
@@ -172,6 +180,7 @@
         <button type="button" id="sendBackBtn" class="btn-sel btn-sel-icon" title="Send to back (Ctrl+Shift+[)" aria-label="Send to back">⤓</button>
       </div>
 
+      <button type="button" id="commentSelectedBtn" class="btn-sel" title="Comment on selected object">Comment</button>
       <button type="button" id="editSelectedBtn" class="btn-sel" title="Edit text (Enter)">Edit</button>
       <button type="button" id="deleteSelectedBtn" class="btn-sel btn-sel-danger" title="Delete selected (Del)">Delete</button>
       <button type="button" id="closeSelectionBtn" class="btn-sel btn-sel-icon" title="Close toolbar (Esc)" aria-label="Close toolbar">×</button>
@@ -231,6 +240,8 @@
   <script src="/js/components/share.js"></script>
   <script src="/js/components/logs.js"></script>
   <script src="/js/components/history.js"></script>
+  <script src="/js/components/notifications.js"></script>
+  <script src="/js/components/comments.js"></script>
   <script src="/js/vendor/yjs.min.js"></script>
   <script src="/js/board/state.js"></script>
   <script src="/js/board/geometry.js"></script>

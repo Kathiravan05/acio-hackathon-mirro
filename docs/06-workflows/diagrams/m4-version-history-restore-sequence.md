@@ -16,7 +16,7 @@ sequenceDiagram
   API->>R: Capture Y.Doc state
   API->>DB: Insert version
   API->>DB: Prune (> 30)
-  API-->>UI: 201 { version }
+  API-->>UI: 201 Created (version)
 ```
 
 ## B. Safe Reversible Restore (Editor+)
@@ -37,7 +37,7 @@ sequenceDiagram
     API->>DB: Save safety backup
     API->>R: replaceRoomState(no broadcast)
     R-->>API: Post-restore live Y.Doc + delta
-    API->>DB: Replace objs + live snap
+    API->>DB: Upsert objs + delete removed + snap
     alt DB write fails
       API->>R: Revert room to backup
       API-->>UI: 500 Error
@@ -45,6 +45,8 @@ sequenceDiagram
       API->>R: markRoomCompacted(seq)
       API->>R: broadcastSyncDelta()
       R-->>UI: WS yjs:update
+      API->>R: broadcast comment:reload
+      R-->>UI: WS comment:reload (all tabs)
       API-->>UI: 200 OK
     end
   end

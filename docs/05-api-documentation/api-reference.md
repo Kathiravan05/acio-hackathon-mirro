@@ -303,6 +303,19 @@ Complete REST and page-route specification derived directly from `src/app.js` an
 - **Live Access Control Frames:**
   - Server → Target User `access:updated`: `{ "type": "access:updated", "boardId": "b_...", "role": "editor", "canEdit": true }` sent when the owner changes their role (or on link upgrade), immediately updating `ws.clientMeta.role` and toggling edit tools in open tabs without refresh.
   - Server → Target User `access:revoked`: `{ "type": "access:revoked", "boardId": "b_...", "reason": "Your access to this board was removed." }` followed by WebSocket close `4003` (stops auto-reconnect and reveals Access Denied UI).
+- **Comments Sync Frames (`M5`):**
+  - Server → Room `comment:created` / `comment:updated` / `comment:deleted` / `comment:resolved`: live thread mutations broadcast to all open board tabs.
+  - Server → Room `comment:reload`: `{ "type": "comment:reload", "boardId": "b_...", "reason": "restore" }` emitted after version restore commits so all connected tabs (including `viewer` tabs) refresh object-anchored comments and badges immediately without page reload.
+
+### `WS /ws/notifications`
+- **Purpose:** Lightweight per-user WebSocket channel for the Dashboard (`/dashboard`) so bell alerts and shared board changes arrive live without opening a board room or allocating Yjs RAM.
+- **Auth:** Session token via `Authorization: Bearer <token>` header or `?token=<token>` query parameter (validated via `authenticateUserSocket` against SHA-256 `sessions` before completing upgrade).
+- **Upgrade Errors:** `401 Unauthorized` — missing, unknown, or expired session token.
+- **Keepalive & Errors:** Supports `{ "type": "ping" }` → `{ "type": "pong", "ts": ... }`; rejects invalid JSON/binary frames with `ws:error`.
+- **Server → Client Frames:**
+  - `ws:connected`: `{ "type": "ws:connected", "connectionId": "ws_...", "scope": "notifications", "user": { ... }, "serverTime": 1799999999999 }`
+  - `notification:new`: `{ "type": "notification:new", "notification": { ... } }` — pushed live for `mention`, `comment_reply`, `board_invite`, and `role_updated`; Dashboard also refreshes **Shared with me** on `board_invite` / `role_updated`.
+  - `boards:changed`: `{ "type": "boards:changed", "boardId": "b_...", "reason": "removed" }` — pushed when a user is removed from a board so the Dashboard updates live.
 
 ---
 
@@ -345,7 +358,7 @@ Complete REST and page-route specification derived directly from `src/app.js` an
 - **201 Created:** `{ "version": { "id": "ver_...", "boardId": "b_...", "label": "Before review", "source": "manual", "objectCount": 42, "byteSize": 6120, "createdBy": "u_...", "createdAt": 1799999999999 } }`
 
 ### `POST /api/boards/:boardId/versions/:versionId/restore`
-- **Purpose:** Safely restore a saved version: validates/decodes blob first, saves an automatic pre-restore backup (`source: "restore"`), atomically updates MySQL (`board_objects`, `boards`, `board_snapshots`, clears `board_updates`), and broadcasts the restored state live to active WebSocket collaborators (`originUserId: "restore"`).
+- **Purpose:** Safely restore a saved version: validates/decodes blob first, saves an automatic pre-restore backup (`source: "restore"`), atomically updates MySQL via in-place upsert (`ON DUPLICATE KEY UPDATE`) + deleting removed object IDs (retaining `board_comments.object_id` foreign-key anchors), refreshes `boards`/`board_snapshots`, clears `board_updates`, broadcasts the restored Yjs state (`originUserId: "restore"`), and emits `comment:reload` (`reason: "restore"`) so all open tabs stay in sync.
 - **Auth:** `requireAuth` + `requireBoardRole('editor')`.
 - **200 OK:** `{ "ok": true, "restoredVersionId": "ver_...", "backupVersionId": "ver_...", "objectCount": 42, "boardName": "Sprint Board", "bgColor": "#F8FAFC" }`
 - **Errors:** `404` `{ "error": "Version not found." }`, `422` `{ "error": "Saved version snapshot could not be decoded." }`.
@@ -355,3 +368,49 @@ Complete REST and page-route specification derived directly from `src/app.js` an
 - **Auth:** `requireAuth` + `requireBoardRole('owner')`.
 - **200 OK:** `{ "ok": true, "compaction": { "boardId": "b_...", "seqNum": 17, "objectCount": 42, "byteSize": 6010, "prunedUpdates": 12 } }`
 
+---
+
+## 12. Comments, `@mentions` & In-App Notifications (M5)
+
+### `GET /api/boards/:boardId/comments`
+- **Purpose:** Lists all comments & replies on a board plus current `board_members` for `@mention` autocomplete.
+- **Auth:** `requireAuth` + `requireBoardRole('viewer')` (all 4 board roles can read comments & `@mentions`).
+- **200 OK:** `{ "comments": [...], "members": [{ "id", "name", "email", "color", "role" }] }`
+
+### `POST /api/boards/:boardId/comments`
+- **Purpose:** Creates an object-anchored comment (`objectId`), canvas-pinned comment (`anchorX`, `anchorY`), or thread reply (`parentId`). Supports `@all`/`@everyone` broadcast mentions (expanded to all other board members, excluding the author), strictly validates individual `@mentions` against `board_members`, blocks self-mentions, rejects ambiguous duplicate-name handles without email, broadcasts `comment:created` live over WebSocket, and sends private `mention` / `comment_reply` notifications (with `@all` alert title when `mentionedAll` is true).
+- **Auth:** `requireAuth` + `requireBoardRole('commenter')` (`viewer` → `403`).
+- **Body:** `{ "body": "Hey @ava@mirro.app check this", "objectId": "obj_1" | null, "anchorX": 120 | null, "anchorY": 240 | null, "parentId": "cmt_..." | null }`
+- **201 Created:** `{ "comment": { ... } }`
+- **Errors:** `400` empty/too-long body (`> 2000` chars), non-member mention (`{ "error": "User is not part of this board: @...", "invalidMentions": ["..."] }`), self-mention (`"You cannot mention yourself."`), or ambiguous duplicate-name handle (`"Multiple users share the name @... Please select them using their email address."`); `404` missing parent/object.
+
+### `PATCH /api/boards/:boardId/comments/:commentId`
+- **Purpose:** Edits comment text, re-validates `@mentions` (same `@all`/`@everyone`, non-member, self-mention, and duplicate-name rules), notifies only newly added mentions, and broadcasts `comment:updated`.
+- **Auth:** `requireAuth` + `requireBoardRole('commenter')` (author or board `owner` only; others → `403`).
+- **200 OK:** `{ "comment": { ... } }`
+
+### `PATCH /api/boards/:boardId/comments/:commentId/resolve`
+- **Purpose:** Resolves or reopens a root comment thread and broadcasts `comment:resolved`.
+- **Auth:** `requireAuth` + `requireBoardRole('commenter')`.
+- **Body:** `{ "resolved": true }`
+- **200 OK:** `{ "comment": { ... } }`
+
+### `DELETE /api/boards/:boardId/comments/:commentId`
+- **Purpose:** Deletes a comment (or root thread + cascaded replies) and broadcasts `comment:deleted`.
+- **Auth:** `requireAuth` + `requireBoardRole('commenter')` (author or board `owner` only; others → `403`).
+- **200 OK:** `{ "ok": true, "commentId": "cmt_...", "parentId": null }`
+
+### `GET /api/notifications`
+- **Purpose:** Lists private notifications (`mention`, `comment_reply`, `board_invite`, `role_updated`) and unread count for the logged-in user only (`WHERE user_id = req.user.id`).
+- **Auth:** `requireAuth`.
+- **200 OK:** `{ "notifications": [...], "unreadCount": 2 }`
+
+### `POST /api/notifications/:notificationId/read`
+- **Purpose:** Marks one notification owned by the user as read.
+- **Auth:** `requireAuth` (`404` if not found or owned by another user).
+- **200 OK:** `{ "ok": true, "unreadCount": 1 }`
+
+### `POST /api/notifications/read-all`
+- **Purpose:** Marks all unread notifications owned by the user as read.
+- **Auth:** `requireAuth`.
+- **200 OK:** `{ "ok": true, "updated": 3, "unreadCount": 0 }`

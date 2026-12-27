@@ -6,6 +6,7 @@ import { ALLOWED_SHARE_ROLES, ROLE_RANK } from '../../constants/board.constants.
 import { makeToken } from '../../utils/crypto.js';
 import { logActivity } from '../../utils/logger.js';
 import { defaultRoomManager } from '../realtime/realtime.rooms.js';
+import { createAndPushNotification } from '../notifications/notification.service.js';
 import {
   listBoardMembers,
   listActiveShareLinks,
@@ -72,6 +73,23 @@ export async function inviteOrUpdateMember(boardId, actorId, body) {
   defaultRoomManager.notifyAccessChange(boardId, targetUserId, role);
 
   const members = await listBoardMembers(boardId);
+  if (targetUserId !== actorId) {
+    const actorName = members.find((m) => m.id === actorId)?.name || 'A collaborator';
+    const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);
+    await createAndPushNotification({
+      userId: targetUserId,
+      actorId,
+      actorName,
+      boardId,
+      type: existingRole ? 'role_updated' : 'board_invite',
+      title: existingRole
+        ? `${actorName} updated your board access to ${roleLabel}`
+        : `${actorName} invited you to collaborate (${roleLabel})`,
+      body: existingRole
+        ? `Your role changed from ${existingRole} to ${role}.`
+        : `Open the board from your notifications or Shared with me tab.`,
+    }).catch(() => null);
+  }
   return { status: 200, body: { members } };
 }
 
@@ -94,6 +112,13 @@ export async function removeBoardMember(boardId, targetUserId, actorId) {
   await deleteBoardMember(boardId, targetUserId);
   await logActivity(boardId, actorId, 'member.removed', `Removed ${existing.email || 'member'} from board`);
   defaultRoomManager.notifyAccessChange(boardId, targetUserId, null);
+  if (typeof defaultRoomManager.notifyUser === 'function') {
+    defaultRoomManager.notifyUser(targetUserId, {
+      type: 'boards:changed',
+      boardId,
+      reason: 'removed',
+    });
+  }
   const members = await listBoardMembers(boardId);
   return { status: 200, body: { members } };
 }

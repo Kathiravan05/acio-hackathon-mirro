@@ -6,6 +6,7 @@
   <title>Mirro — Your Boards</title>
   <link rel="stylesheet" href="/css/base/style.css" />
   <link rel="stylesheet" href="/css/pages/dashboard.css" />
+  <link rel="stylesheet" href="/css/board/comments-notifications.css" />
   <script>
     if (!sessionStorage.getItem('mirro_token')) {
       window.location.replace('/login');
@@ -17,6 +18,12 @@
     <div class="hub-brand">Mirro</div>
     <div class="hub-user">
       <span id="userName" class="hub-user-name"></span>
+      <div class="notif-wrap">
+        <button type="button" id="notifBtn" class="btn-outline notif-btn" title="Notifications" aria-label="Notifications">
+          <span aria-hidden="true">🔔</span><span id="notifBadge" class="notif-badge" hidden></span>
+        </button>
+        <div id="notifPopover" class="notif-popover" hidden role="dialog" aria-label="Notifications"></div>
+      </div>
       <button type="button" id="myActivityBtn" class="btn-outline">My Activity</button>
       <button type="button" id="logoutBtn" class="btn-outline">Sign Out</button>
     </div>
@@ -71,6 +78,7 @@
   <script src="/js/core/api.js"></script>
   <script src="/js/components/confirm.js"></script>
   <script src="/js/components/logs.js"></script>
+  <script src="/js/components/notifications.js"></script>
   <script src="/js/pages/dashboard.js"></script>
 </body>
 </html>

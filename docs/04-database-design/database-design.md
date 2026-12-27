@@ -8,11 +8,11 @@ Complete relational database specification for **Mirro**, derived directly from 
 
 - **Database Engine:** MySQL `8.0+` or MariaDB `10.6+` (`utf8mb4` character set).
 - **Driver & Pooling:** `mysql2/promise` connection pool (`src/database/pool.js`) with `connectionLimit: 5`, `waitForConnections: true`, `queueLimit: 0`.
-- **Total Tables:** **14 tables**.
+- **Total Tables:** **16 tables**.
 - **Schema Management:** `sql/schema.sql` uses `CREATE TABLE IF NOT EXISTS` with zero `ALTER TABLE` statements so fresh installs remain idempotent and complete.
 - **Timestamps Strategy:**
   - `created_at` and `updated_at` entity columns use SQL `TIMESTAMP`.
-  - Expiration and log ordering columns (`sessions.expires_at`, `share_links.expires_at`, `activity_logs.created_at`, `user_audit_logs.created_at`, `board_snapshots.updated_at`, `board_updates.created_at`, `board_versions.created_at`) store **Unix epoch milliseconds (`BIGINT`)** computed in Node.js (`Date.now()`) to avoid timezone drift between Node and MySQL.
+  - Expiration, log, version, comment, and notification ordering columns (`sessions.expires_at`, `share_links.expires_at`, `activity_logs.created_at`, `user_audit_logs.created_at`, `board_snapshots.updated_at`, `board_updates.created_at`, `board_versions.created_at`, `board_comments.created_at`/`updated_at`/`resolved_at`, `notifications.created_at`) store **Unix epoch milliseconds (`BIGINT`)** computed in Node.js (`Date.now()`) to avoid timezone drift between Node and MySQL.
 
 ### Key Constraints & Indexes
 - **Primary Keys:** Every table defines either a prefixed string primary key (`id VARCHAR(64)`), a board-scoped key (`board_snapshots.board_id`), an auto-increment sequence key (`board_updates.id BIGINT`), a token/hash primary key (`sessions.token_hash`, `share_links.token`), or a composite join key (`workspace_members(workspace_id, user_id)`, `board_members(board_id, user_id)`).
@@ -23,7 +23,9 @@ Complete relational database specification for **Mirro**, derived directly from 
   - `idx_board_versions_time (board_id, created_at)` on `board_versions` accelerates newest-first version history reads and pruning.
   - `idx_activity_board_time (board_id, created_at)` on `activity_logs` accelerates per-board newest-first history reads.
   - `idx_audit_user_time (user_id, created_at)` on `user_audit_logs` accelerates per-user private audit history reads.
-- **Data Validation Rules:** Enforced in `src/modules/authentication/auth.validation.js`, `src/modules/objects/object.validation.js`, and `src/utils/validation.js` before SQL writes (e.g., object type allowlist, font allowlist, coordinate clamping `[-100000, 100000]`, dimension clamping per type, text length cap `5000`, batch limit `500`).
+  - `idx_comments_board_time (board_id, created_at)`, `idx_comments_object (board_id, object_id)`, and `idx_comments_parent (parent_id)` on `board_comments` accelerate board thread lists, object-anchored lookups, and reply grouping.
+  - `idx_notifications_user_time (user_id, is_read, created_at)` on `notifications` accelerates per-user bell inbox and unread badge queries.
+- **Data Validation Rules:** Enforced in `src/modules/authentication/auth.validation.js`, `src/modules/objects/object.validation.js`, `src/modules/comments/comment.validation.js`, and `src/utils/validation.js` before SQL writes (e.g., object type allowlist, font allowlist, coordinate clamping `[-100000, 100000]`, dimension clamping per type, text length cap `5000`, comment body cap `2000`, max `20` `@mentions` per comment, batch limit `500`).
 
 ---
 
@@ -31,10 +33,11 @@ Complete relational database specification for **Mirro**, derived directly from 
 
 | Diagram | Scope | Page |
 | --- | --- | --- |
-| **Full Overview ERD** | All 14 tables and foreign keys | [View Full ERD](./diagrams/erd.md) |
+| **Full Overview ERD** | All 16 tables and foreign keys | [View Full ERD](./diagrams/erd.md) |
 | **Auth & Workspaces ERD** | Close-up: `users`, `sessions`, `workspaces`, `workspace_members`, `boards` | [View Diagram](./diagrams/erd-accounts-workspaces.md) |
 | **Boards, Canvas & Audit ERD** | Close-up: `templates`, `boards`, `board_members`, `board_objects`, `share_links`, logs | [View Diagram](./diagrams/erd-boards-canvas-audit.md) |
 | **M4 Persistence & History ERD** | Close-up: `boards`, `board_snapshots`, `board_updates`, `board_versions`, `users` | [View Diagram](./diagrams/erd-persistence-history.md) |
+| **M5 Comments & Notifications ERD** | Close-up: `board_comments`, `notifications`, `boards`, `board_objects`, `users` | [View Diagram](./diagrams/erd-comments-notifications.md) |
 
 
 ### Relationship & Cardinality Summary
@@ -52,10 +55,13 @@ Complete relational database specification for **Mirro**, derived directly from 
 | `boards` → `share_links` | `1 : N` | `fk_share_board`, `fk_share_creator` (`ON DELETE CASCADE`) | Expiring invite URLs scoped to `editor`, `commenter`, or `viewer`. |
 | `boards` → `activity_logs` | `1 : N` | `fk_activity_board` (`ON DELETE CASCADE`), `fk_activity_user` (`ON DELETE SET NULL`) | Shared collaborator feed tied to board lifecycle. |
 | `users` → `user_audit_logs` | `1 : N` | `fk_audit_user` (`ON DELETE SET NULL`), `fk_audit_board` (`ON DELETE SET NULL`) | Private audit history survives even after a board is deleted (`board_id` becomes `NULL`). |
+| `boards` → `board_comments` | `1 : N` | `fk_comments_board` (`ON DELETE CASCADE`), `fk_comments_object` (`ON DELETE SET NULL`), `fk_comments_author`/`fk_comments_resolved_by` (`ON DELETE SET NULL`) | Object-anchored and canvas-pinned threaded discussions (M5). |
+| `board_comments` → `board_comments` | `1 : N` | `fk_comments_parent` (`ON DELETE CASCADE`) | Root comment thread to child replies (deleting root cascades its replies). |
+| `users` → `notifications` | `1 : N` | `fk_notifications_user` (`ON DELETE CASCADE`), `fk_notifications_actor`/`fk_notifications_board`/`fk_notifications_comment` (`ON DELETE SET NULL`) | Recipient-scoped in-app alerts for `@mentions`, replies, board invites, and role updates (M5). |
 
 ---
 
-## 3. Data Dictionary (All 14 Tables)
+## 3. Data Dictionary (All 16 Tables)
 
 ### 3.1 `users`
 | Field | Type | Null | Default | Constraints | Description |
@@ -210,3 +216,35 @@ Complete relational database specification for **Mirro**, derived directly from 
 | `byte_size` | `INT` | NO | `0` | — | Binary blob byte length. |
 | `created_by` | `VARCHAR(64)` | YES | `NULL` | `FK → users.id (SET NULL)` | User who saved/triggered the version. |
 | `created_at` | `BIGINT` | NO | — | `IDX(board_id, created_at)` | Unix epoch milliseconds. |
+
+### 3.15 `board_comments` (M5)
+| Field | Type | Null | Default | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `VARCHAR(64)` | NO | — | `PRIMARY KEY` | Prefixed comment ID (`cmt_<hex>`). |
+| `board_id` | `VARCHAR(64)` | NO | — | `FK → boards.id (CASCADE), IDX(board_id, created_at), IDX(board_id, object_id)` | Parent board. |
+| `parent_id` | `VARCHAR(64)` | YES | `NULL` | `FK → board_comments.id (CASCADE), IDX(parent_id)` | Root comment ID when this row is a reply (`NULL` for thread roots). |
+| `object_id` | `VARCHAR(64)` | YES | `NULL` | `FK → board_objects.id (SET NULL), IDX(board_id, object_id)` | Optional anchored canvas object (survives object deletion as unanchored). |
+| `anchor_x` | `INT` | YES | `NULL` | Clamped world X | Optional free canvas pin X coordinate. |
+| `anchor_y` | `INT` | YES | `NULL` | Clamped world Y | Optional free canvas pin Y coordinate. |
+| `body` | `VARCHAR(2000)` | NO | — | Trimmed `1..2000` chars | Plain-text comment message (rendered via `textContent`). |
+| `mentions_json` | `JSON` | YES | `NULL` | JSON array (max 20) | Resolved board-member `@mentions` (`[{ userId, name, email }]`). |
+| `is_resolved` | `TINYINT(1)` | NO | `0` | `0` or `1` | Thread resolution flag (`commenter+` can toggle on root). |
+| `resolved_by` | `VARCHAR(64)` | YES | `NULL` | `FK → users.id (SET NULL)` | User who last resolved the thread. |
+| `resolved_at` | `BIGINT` | YES | `NULL` | — | Resolution Unix epoch milliseconds (`NULL` when open). |
+| `author_id` | `VARCHAR(64)` | YES | `NULL` | `FK → users.id (SET NULL)` | Comment author user ID (author or `owner` may edit/delete). |
+| `created_at` | `BIGINT` | NO | — | `IDX(board_id, created_at)` | Unix epoch milliseconds. |
+| `updated_at` | `BIGINT` | NO | — | — | Last edit Unix epoch milliseconds. |
+
+### 3.16 `notifications` (M5)
+| Field | Type | Null | Default | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `VARCHAR(64)` | NO | — | `PRIMARY KEY` | Prefixed notification ID (`ntf_<hex>`). |
+| `user_id` | `VARCHAR(64)` | NO | — | `FK → users.id (CASCADE), IDX(user_id, is_read, created_at)` | Strictly scoped recipient user ID. |
+| `actor_id` | `VARCHAR(64)` | YES | `NULL` | `FK → users.id (SET NULL)` | User who triggered the alert (`@mention`, reply, invite, role change). |
+| `board_id` | `VARCHAR(64)` | YES | `NULL` | `FK → boards.id (SET NULL)` | Target board for deep-linking (`/board/:id`). |
+| `comment_id` | `VARCHAR(64)` | YES | `NULL` | `FK → board_comments.id (SET NULL)` | Target comment for deep-linking (`?comment=:cid`). |
+| `type` | `VARCHAR(32)` | NO | — | `mention\|comment_reply\|board_invite\|role_updated` | Notification event category. |
+| `title` | `VARCHAR(160)` | NO | — | — | Short bell alert headline. |
+| `body` | `VARCHAR(255)` | NO | `''` | — | Preview snippet capped at `255` chars (e.g., comment preview `140` chars). |
+| `is_read` | `TINYINT(1)` | NO | `0` | `IDX(user_id, is_read, created_at)` | Unread state (`0` unread, `1` read). |
+| `created_at` | `BIGINT` | NO | — | `IDX(user_id, is_read, created_at)` | Unix epoch milliseconds. |

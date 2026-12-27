@@ -43,6 +43,7 @@ function openHistoryModal({
   boardId,
   boardName = '',
   canEdit = false,
+  canCompact = false,
   onRestored = null,
   onToast = () => {},
 }) {
@@ -85,6 +86,32 @@ function openHistoryModal({
   closeBtn.textContent = '×';
   closeBtn.title = 'Close';
   closeBtn.setAttribute('aria-label', 'Close version history');
+
+  let compactBtn = null;
+  if (canCompact) {
+    compactBtn = document.createElement('button');
+    compactBtn.type = 'button';
+    compactBtn.className = 'btn-outline history-compact-btn';
+    compactBtn.textContent = 'Compact';
+    compactBtn.title = 'Compact pending deltas into a snapshot';
+    compactBtn.addEventListener('click', async () => {
+      if (compactBtn.disabled) return;
+      compactBtn.disabled = true;
+      compactBtn.textContent = 'Compacting...';
+      try {
+        const res = await api(`/api/boards/${encodeURIComponent(boardId)}/compact`, { method: 'POST' });
+        const count = res?.compaction?.objectCount ?? 0;
+        onToast(`Snapshot compacted (${count} objects).`);
+        await loadHistory();
+      } catch (err) {
+        onToast(err.message || 'Could not compact snapshot.');
+      } finally {
+        compactBtn.disabled = false;
+        compactBtn.textContent = 'Compact';
+      }
+    });
+    headerActions.appendChild(compactBtn);
+  }
 
   headerActions.append(refreshBtn, closeBtn);
   header.append(titleWrap, headerActions);

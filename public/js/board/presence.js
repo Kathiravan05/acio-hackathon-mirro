@@ -74,9 +74,9 @@ function createPresenceTrackerClient(options = {}) {
   const onChange = options.onChange || null;
   let myConnectionId = null;
 
-  function notify(shouldRender = true) {
+  function notify(shouldRender = true, rosterChanged = true) {
     if (typeof onChange === 'function') {
-      onChange(peers, myConnectionId, shouldRender);
+      onChange(peers, myConnectionId, shouldRender, rosterChanged);
     }
   }
 
@@ -151,7 +151,7 @@ function createPresenceTrackerClient(options = {}) {
         : null;
       if (msg.tool) existing.tool = String(msg.tool);
       existing.lastActive = Number(msg.updatedAt || nowFn());
-      notify(true);
+      notify(true, false);
       return true;
     }
 
@@ -163,7 +163,7 @@ function createPresenceTrackerClient(options = {}) {
       existing.selectedIds = sel.selectedIds;
       existing.editingId = sel.editingId;
       existing.lastActive = Number(msg.updatedAt || nowFn());
-      notify(true);
+      notify(true, false);
       return true;
     }
 
@@ -173,7 +173,7 @@ function createPresenceTrackerClient(options = {}) {
       if (!existing) return false;
       existing.transforms = normalizeTransformList(msg.patches);
       existing.lastActive = Number(msg.updatedAt || nowFn());
-      notify(true);
+      notify(true, false);
       return true;
     }
 
@@ -342,8 +342,10 @@ function renderPresenceAvatars() {
 }
 
 const boardPresence = createPresenceTrackerClient({
-  onChange: (_peers, _selfId, shouldRender) => {
-    renderPresenceAvatars();
+  onChange: (_peers, _selfId, shouldRender, rosterChanged) => {
+    if (rosterChanged !== false) {
+      renderPresenceAvatars();
+    }
     if (shouldRender && typeof scheduleRender === 'function') {
       scheduleRender();
     }

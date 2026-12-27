@@ -33,10 +33,16 @@ const CRDT_OBJECT_KEYS = [
   'flipX', 'flipY', 'textAlign', 'textVAlign', 'zIndex',
 ];
 
+const SPARSE_CLIENT_FIELDS = new Set([
+  'rotation', 'textColor', 'fontFamily', 'fontSize', 'isBold', 'isItalic',
+  'bgColor', 'flipX', 'flipY', 'textAlign', 'textVAlign', 'zIndex',
+]);
+
 function createRealtimeSyncClient(options = {}) {
   const YLib = options.YLib || (typeof Y !== 'undefined' ? Y : null);
   const LOCAL_ORIGIN = { source: 'local-user' };
   const REMOTE_ORIGIN = { source: 'remote' };
+  const PERSISTED_ORIGIN = { source: 'persisted-offline' };
 
   let ydoc = null;
   let objectsMap = null;
@@ -53,6 +59,15 @@ function createRealtimeSyncClient(options = {}) {
   let pongTimer = null;
   let pendingUpdates = [];
   let inFlightUpdates = [];
+  let preSyncObjectIds = new Set();
+  let preSyncCreatedIds = new Set();
+  let preSyncObjectFields = new Map();
+  let preSyncDeletedIds = new Set();
+  let preSyncMetaKeys = new Set();
+  let offlinePatchObjects = new Map(); // objId -> Map<field, value>
+  let offlinePatchCreatedIds = new Set();
+  let offlinePatchDeletes = new Set();
+  let offlinePatchMeta = new Map(); // metaKey -> value
   let nextClientSeq = 1;
   let listenersBound = false;
   let config = null;
@@ -65,6 +80,58 @@ function createRealtimeSyncClient(options = {}) {
     return boardId ? `mirro_offline_queue:${boardId}` : '';
   }
 
+  function getOfflinePatchesKey(boardId) {
+    return boardId ? `mirro_offline_patches:${boardId}` : '';
+  }
+
+  function clearOfflinePatchState() {
+    offlinePatchObjects.clear();
+    offlinePatchCreatedIds.clear();
+    offlinePatchDeletes.clear();
+    offlinePatchMeta.clear();
+  }
+
+  function persistOfflinePatches() {
+    const key = getOfflinePatchesKey(config?.boardId);
+    if (!key || typeof localStorage === 'undefined' || !localStorage) return;
+    try {
+      const hasAny = offlinePatchObjects.size > 0
+        || offlinePatchDeletes.size > 0
+        || offlinePatchMeta.size > 0;
+      if (!hasAny) {
+        localStorage.removeItem(key);
+        return;
+      }
+      const objects = {};
+      for (const [objId, fieldMap] of offlinePatchObjects.entries()) {
+        objects[objId] = {
+          isCreated: offlinePatchCreatedIds.has(objId),
+          fields: Object.fromEntries(fieldMap.entries()),
+        };
+      }
+      localStorage.setItem(key, JSON.stringify({
+        objects,
+        deletes: [...offlinePatchDeletes],
+        meta: Object.fromEntries(offlinePatchMeta.entries()),
+      }));
+    } catch {
+      // Ignore storage quota or restricted-context errors
+    }
+  }
+
+  function loadPersistedOfflinePatches(boardId) {
+    const key = getOfflinePatchesKey(boardId);
+    if (!key || typeof localStorage === 'undefined' || !localStorage) return null;
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
   function persistOfflineQueue() {
     const key = getOfflineQueueKey(config?.boardId);
     if (!key || typeof localStorage === 'undefined' || !localStorage) return;
@@ -75,10 +142,13 @@ function createRealtimeSyncClient(options = {}) {
       ];
       if (combined.length === 0) {
         localStorage.removeItem(key);
+        clearOfflinePatchState();
+        localStorage.removeItem(getOfflinePatchesKey(config?.boardId));
         return;
       }
       const merged = combined.length === 1 ? combined[0] : YLib.mergeUpdates(combined);
       localStorage.setItem(key, uint8ToBase64(merged));
+      persistOfflinePatches();
     } catch {
       // Ignore storage quota or restricted-context errors without breaking live editing
     }
@@ -99,9 +169,11 @@ function createRealtimeSyncClient(options = {}) {
 
   function clearPersistedOfflineQueue(boardId) {
     const key = getOfflineQueueKey(boardId);
-    if (!key || typeof localStorage === 'undefined' || !localStorage) return;
+    const patchKey = getOfflinePatchesKey(boardId);
+    if (typeof localStorage === 'undefined' || !localStorage) return;
     try {
-      localStorage.removeItem(key);
+      if (key) localStorage.removeItem(key);
+      if (patchKey) localStorage.removeItem(patchKey);
     } catch {
       // Ignore storage errors
     }
@@ -164,9 +236,15 @@ function createRealtimeSyncClient(options = {}) {
   }
 
   function writeObjMap(objYMap, clean) {
+    const def = typeof DEFAULT_STYLE !== 'undefined' && DEFAULT_STYLE ? DEFAULT_STYLE[clean.type] : null;
     for (const k of CRDT_OBJECT_KEYS) {
-      if (objYMap.get(k) !== clean[k]) {
-        objYMap.set(k, clean[k]);
+      const val = clean[k];
+      if (!objYMap.has(k)) {
+        if (k === 'id' || k === 'boardId') continue;
+        if (def && SPARSE_CLIENT_FIELDS.has(k) && val === def[k]) continue;
+      }
+      if (objYMap.get(k) !== val) {
+        objYMap.set(k, val);
       }
     }
   }
@@ -368,7 +446,9 @@ function createRealtimeSyncClient(options = {}) {
       connected = true;
       reconnectAttempts = 0;
       emitStatus('live', 'Live');
-      flushPendingUpdates();
+      if (hasSyncedFromServer) {
+        flushPendingUpdates();
+      }
       startHeartbeat();
     };
 
@@ -398,18 +478,95 @@ function createRealtimeSyncClient(options = {}) {
       if (msg.type === 'yjs:sync' && msg.state) {
         active = true;
         const syncBytes = base64ToUint8(msg.state);
-        const canReplaceDoc = !hasSyncedFromServer
+        const wasFirstSync = !hasSyncedFromServer;
+        const hasPreSyncLocal = wasFirstSync
+          && (preSyncObjectIds.size > 0 || preSyncDeletedIds.size > 0 || preSyncMetaKeys.size > 0);
+        const canReplaceDoc = wasFirstSync
+          && !hasPreSyncLocal
           && pendingUpdates.length === 0
           && inFlightUpdates.length === 0
           && (!undoManager || undoManager.undoStack.length === 0);
-        hasSyncedFromServer = true;
-        if (canReplaceDoc) {
+
+        if (hasPreSyncLocal) {
+          // Capture local/persisted mutations made against the throwaway pre-sync doc, then replay field-level diffs onto server state
+          const rebasedObjects = [];
+          for (const objId of preSyncObjectIds) {
+            const entry = objectsMap.get(objId);
+            const json = entry && typeof entry.toJSON === 'function' ? entry.toJSON() : entry;
+            if (json && json.type) {
+              const fieldsSet = preSyncObjectFields.get(objId);
+              rebasedObjects.push({
+                id: objId,
+                isCreated: preSyncCreatedIds.has(objId),
+                fields: fieldsSet ? [...fieldsSet] : null,
+                clean: normalizeClientObject({ ...json, id: objId }, config?.boardId),
+              });
+            }
+          }
+          const rebasedDeletes = [...preSyncDeletedIds];
+          const rebasedMeta = [];
+          for (const k of preSyncMetaKeys) {
+            if (metaMap.has(k)) {
+              rebasedMeta.push([k, metaMap.get(k)]);
+            }
+          }
+          preSyncObjectIds.clear();
+          preSyncCreatedIds.clear();
+          preSyncObjectFields.clear();
+          preSyncDeletedIds.clear();
+          preSyncMetaKeys.clear();
+          pendingUpdates = [];
+          inFlightUpdates = [];
+
+          hasSyncedFromServer = true;
+          const freshDoc = new YLib.Doc();
+          YLib.applyUpdate(freshDoc, syncBytes, REMOTE_ORIGIN);
+          bindDoc(freshDoc);
+
+          freshDoc.transact(() => {
+            for (const item of rebasedObjects) {
+              const { id, isCreated, fields, clean } = item;
+              let targetMap = objectsMap.get(id);
+              if (!(targetMap instanceof YLib.Map) || isCreated || !fields || fields.length === 0) {
+                if (!(targetMap instanceof YLib.Map)) {
+                  targetMap = new YLib.Map();
+                  objectsMap.set(id, targetMap);
+                }
+                writeObjMap(targetMap, clean);
+              } else {
+                for (const key of fields) {
+                  if (key === 'id' || key === 'boardId') continue;
+                  if (Object.prototype.hasOwnProperty.call(clean, key) && targetMap.get(key) !== clean[key]) {
+                    targetMap.set(key, clean[key]);
+                  }
+                }
+              }
+            }
+            for (const delId of rebasedDeletes) {
+              if (objectsMap.has(delId)) {
+                objectsMap.delete(delId);
+              }
+            }
+            for (const [k, v] of rebasedMeta) {
+              metaMap.set(k, v);
+            }
+          }, LOCAL_ORIGIN);
+          persistOfflineQueue();
+        } else if (canReplaceDoc) {
+          hasSyncedFromServer = true;
           // Replace pre-sync doc so all clients share exact server Y.Map identities and zero clock gaps
           const freshDoc = new YLib.Doc();
           YLib.applyUpdate(freshDoc, syncBytes, REMOTE_ORIGIN);
           bindDoc(freshDoc);
+          if (pendingUpdates.length > 0) {
+            flushPendingUpdates();
+          }
         } else {
+          hasSyncedFromServer = true;
           YLib.applyUpdate(ydoc, syncBytes, REMOTE_ORIGIN);
+          if (pendingUpdates.length > 0) {
+            flushPendingUpdates();
+          }
         }
         if (typeof config?.onStateApplied === 'function') {
           config.onStateApplied(exportSnapshot(), { isInitialSync: true });
@@ -440,6 +597,16 @@ function createRealtimeSyncClient(options = {}) {
 
       if (msg.type.startsWith('presence:') && typeof config?.onPresenceMessage === 'function') {
         config.onPresenceMessage(msg);
+        return;
+      }
+
+      if (msg.type.startsWith('comment:') && typeof config?.onCommentEvent === 'function') {
+        config.onCommentEvent(msg);
+        return;
+      }
+
+      if (msg.type.startsWith('notification:') && typeof config?.onNotification === 'function') {
+        config.onNotification(msg);
       }
     };
 
@@ -478,6 +645,93 @@ function createRealtimeSyncClient(options = {}) {
     objectsMap = ydoc.getMap('objects');
     metaMap = ydoc.getMap('meta');
 
+    objectsMap.observeDeep((events, tr) => {
+      const org = tr?.origin;
+      if (org !== LOCAL_ORIGIN && org !== PERSISTED_ORIGIN && (!undoManager || org !== undoManager)) return;
+      const trackPreSync = !hasSyncedFromServer;
+      for (const ev of events) {
+        if (ev.target === objectsMap && ev.changes?.keys) {
+          for (const [key, change] of ev.changes.keys.entries()) {
+            const objId = String(key);
+            if (change.action === 'delete') {
+              offlinePatchDeletes.add(objId);
+              offlinePatchObjects.delete(objId);
+              offlinePatchCreatedIds.delete(objId);
+              if (trackPreSync) {
+                preSyncDeletedIds.add(objId);
+                preSyncObjectIds.delete(objId);
+                preSyncCreatedIds.delete(objId);
+                preSyncObjectFields.delete(objId);
+              }
+            } else {
+              offlinePatchDeletes.delete(objId);
+              const entry = objectsMap.get(objId);
+              const json = entry && typeof entry.toJSON === 'function' ? entry.toJSON() : entry;
+              if (json && typeof json === 'object') {
+                let fieldMap = offlinePatchObjects.get(objId);
+                if (!fieldMap) {
+                  fieldMap = new Map();
+                  offlinePatchObjects.set(objId, fieldMap);
+                }
+                for (const [fk, fv] of Object.entries(json)) {
+                  fieldMap.set(fk, fv);
+                }
+              }
+              if (change.action === 'add') {
+                offlinePatchCreatedIds.add(objId);
+              }
+              if (trackPreSync) {
+                preSyncObjectIds.add(objId);
+                preSyncDeletedIds.delete(objId);
+                if (change.action === 'add') {
+                  preSyncCreatedIds.add(objId);
+                }
+              }
+            }
+          }
+        } else if (ev.path && ev.path.length > 0) {
+          const objId = String(ev.path[0]);
+          const entry = objectsMap.get(objId);
+          if (entry && ev.changes?.keys) {
+            offlinePatchDeletes.delete(objId);
+            let fieldMap = offlinePatchObjects.get(objId);
+            if (!fieldMap) {
+              fieldMap = new Map();
+              offlinePatchObjects.set(objId, fieldMap);
+            }
+            let fieldSet = null;
+            if (trackPreSync) {
+              preSyncObjectIds.add(objId);
+              preSyncDeletedIds.delete(objId);
+              fieldSet = preSyncObjectFields.get(objId);
+              if (!fieldSet) {
+                fieldSet = new Set();
+                preSyncObjectFields.set(objId, fieldSet);
+              }
+            }
+            for (const fieldKey of ev.changes.keys.keys()) {
+              const fk = String(fieldKey);
+              const val = typeof entry.get === 'function' ? entry.get(fk) : entry[fk];
+              fieldMap.set(fk, val);
+              if (fieldSet) fieldSet.add(fk);
+            }
+          }
+        }
+      }
+    });
+
+    metaMap.observe((ev, tr) => {
+      const org = tr?.origin;
+      if (org !== LOCAL_ORIGIN && org !== PERSISTED_ORIGIN && (!undoManager || org !== undoManager)) return;
+      for (const key of ev.keysChanged) {
+        const mk = String(key);
+        offlinePatchMeta.set(mk, metaMap.get(mk));
+        if (!hasSyncedFromServer) {
+          preSyncMetaKeys.add(mk);
+        }
+      }
+    });
+
     undoManager = new YLib.UndoManager([objectsMap, metaMap], {
       trackedOrigins: new Set([LOCAL_ORIGIN]),
       captureTimeout: 0,
@@ -493,7 +747,7 @@ function createRealtimeSyncClient(options = {}) {
 
     ydoc.on('update', (update, origin) => {
       if (origin !== LOCAL_ORIGIN && origin !== undoManager) return;
-      if (ws && ws.readyState === 1 && !isBrowserOffline()) {
+      if (hasSyncedFromServer && ws && ws.readyState === 1 && !isBrowserOffline()) {
         const clientSeq = nextClientSeq++;
         inFlightUpdates.push({ clientSeq, update });
         persistOfflineQueue();
@@ -553,18 +807,60 @@ function createRealtimeSyncClient(options = {}) {
       seedDoc.destroy();
     }
 
+    bindDoc(initialDoc);
+
     const persistedBytes = loadPersistedOfflineQueue(opts.boardId);
     if (persistedBytes) {
       // Restore offline edits queued prior to a page reload so they render immediately and merge on reconnect
       try {
-        YLib.applyUpdate(initialDoc, persistedBytes, REMOTE_ORIGIN);
+        YLib.applyUpdate(initialDoc, persistedBytes, PERSISTED_ORIGIN);
         pendingUpdates.push(persistedBytes);
       } catch {
         clearPersistedOfflineQueue(opts.boardId);
       }
     }
 
-    bindDoc(initialDoc);
+    const persistedPatches = loadPersistedOfflinePatches(opts.boardId);
+    if (persistedPatches) {
+      initialDoc.transact(() => {
+        if (persistedPatches.objects && typeof persistedPatches.objects === 'object') {
+          for (const [objId, entry] of Object.entries(persistedPatches.objects)) {
+            if (!entry || typeof entry !== 'object' || !entry.fields || typeof entry.fields !== 'object') continue;
+            let targetMap = objectsMap.get(objId);
+            if (entry.isCreated || !(targetMap instanceof YLib.Map)) {
+              const clean = normalizeClientObject({ ...entry.fields, id: objId }, opts.boardId);
+              if (!(targetMap instanceof YLib.Map)) {
+                targetMap = new YLib.Map();
+                objectsMap.set(objId, targetMap);
+              }
+              writeObjMap(targetMap, clean);
+              preSyncCreatedIds.add(objId);
+              offlinePatchCreatedIds.add(objId);
+            } else {
+              for (const [fk, fv] of Object.entries(entry.fields)) {
+                if (fk === 'id' || fk === 'boardId') continue;
+                targetMap.set(fk, fv);
+              }
+            }
+          }
+        }
+        if (Array.isArray(persistedPatches.deletes)) {
+          for (const delId of persistedPatches.deletes) {
+            if (typeof delId === 'string' && objectsMap.has(delId)) {
+              objectsMap.delete(delId);
+            }
+            preSyncDeletedIds.add(String(delId));
+            offlinePatchDeletes.add(String(delId));
+          }
+        }
+        if (persistedPatches.meta && typeof persistedPatches.meta === 'object') {
+          for (const [mk, mv] of Object.entries(persistedPatches.meta)) {
+            metaMap.set(mk, mv);
+          }
+        }
+      }, PERSISTED_ORIGIN);
+    }
+
     active = true;
     bindNetworkListeners();
     emitStatus(isBrowserOffline() ? 'offline' : 'connecting', isBrowserOffline() ? 'Offline' : 'Connecting...');
@@ -688,6 +984,12 @@ function createRealtimeSyncClient(options = {}) {
     }
     pendingUpdates = [];
     inFlightUpdates = [];
+    preSyncObjectIds.clear();
+    preSyncCreatedIds.clear();
+    preSyncObjectFields.clear();
+    preSyncDeletedIds.clear();
+    preSyncMetaKeys.clear();
+    clearOfflinePatchState();
     objectsMap = null;
     metaMap = null;
   }

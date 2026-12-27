@@ -42,9 +42,19 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   if (stackPopoverState) closeStackPopover();
 
+  // Clicking an on-canvas comment pin/badge opens its thread directly (for all roles)
+  if (e.button === 0 && typeof hitCommentBadge === 'function') {
+    const cHit = hitCommentBadge(e.clientX, e.clientY);
+    if (cHit && typeof openCommentFromCanvas === 'function') {
+      e.stopPropagation();
+      openCommentFromCanvas(cHit);
+      return;
+    }
+  }
+
   const pt = screenToWorld(e.clientX, e.clientY);
 
-  // Pan via Hand tool, Space+drag, middle button, or viewer mode
+  // Pan via Hand tool, Space+drag, middle button, or viewer/commenter mode
   if (e.button === 1 || spaceHeld || activeTool === 'hand' || (!canEdit && e.button === 0)) {
     dragState = {
       mode: 'pan',
@@ -52,6 +62,7 @@ canvas.addEventListener('pointerdown', (e) => {
       startClientY: e.clientY,
       startPanX: panX,
       startPanY: panY,
+      movedDist: 0,
     };
     canvas.setPointerCapture(e.pointerId);
     updateCursor();
@@ -188,8 +199,11 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   if (dragState.mode === 'pan') {
-    panX = dragState.startPanX + (e.clientX - dragState.startClientX);
-    panY = dragState.startPanY + (e.clientY - dragState.startClientY);
+    const dx = e.clientX - dragState.startClientX;
+    const dy = e.clientY - dragState.startClientY;
+    dragState.movedDist = Math.max(dragState.movedDist || 0, Math.hypot(dx, dy));
+    panX = dragState.startPanX + dx;
+    panY = dragState.startPanY + dy;
     scheduleRender();
     return;
   }
@@ -339,7 +353,26 @@ async function finishDrag() {
   dragState = null;
   updateCursor();
 
-  if (st.mode === 'pan') return;
+  if (st.mode === 'pan') {
+    // Plain click (not a drag) on an object opens that object's comments for commenter (or viewer if it has comments)
+    if (!canEdit && (st.movedDist || 0) < 5 && typeof openCommentFromCanvas === 'function') {
+      const pt = screenToWorld(st.startClientX, st.startClientY);
+      const hits = hitObjectsAt(pt.x, pt.y);
+      const targetObj = hits.length > 0 ? hits[0] : null;
+      if (targetObj) {
+        const pinSummary = typeof getCommentPinSummary === 'function' ? getCommentPinSummary() : null;
+        const hasOpenComments = Boolean(pinSummary?.byObject?.has(targetObj.id));
+        if (canComment || hasOpenComments) {
+          openCommentFromCanvas({
+            objectId: targetObj.id,
+            label: `Pinned to ${TYPE_LABELS[targetObj.type] || targetObj.type}`,
+            focusComposer: canComment,
+          });
+        }
+      }
+    }
+    return;
+  }
 
   if (st.mode === 'marquee') {
     updateSelectionUI();

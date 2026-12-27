@@ -24,7 +24,7 @@ sequenceDiagram
   else Missing snapshot
     S->>DB: Load board_objects
   end
-  S-->>R: { name, bg, seqNum }
+  S-->>R: (name, bg, seqNum)
 ```
 
 ## B. Flush, Auto-Compact & Manual Compact

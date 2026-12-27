@@ -1,6 +1,6 @@
 # Mirro — Project Setup Guide
 
-Complete instructions for cloning, configuring, running, testing, and deploying **Mirro** (Milestones M1, M2 & M3 Complete).
+Complete instructions for cloning, configuring, running, testing, and deploying **Mirro** (Milestones M1–M5 Complete).
 
 ---
 
@@ -58,7 +58,19 @@ All variables defined in `.env.example` and read by `src/config/env.js`:
 | `DB_NAME` | `mirro` | Yes | Target database schema name |
 | `ENABLE_EVAL_HOOKS` | `false` | No | Must stay `false` in production; set `true` only to enable `POST /api/eval/session` for automated RBAC grading |
 
-> **Security:** `.env` is excluded by `.gitignore`. Never commit `.env` or real session tokens to version control.
+> **Security:** `.env` and `.env.test` hold database credentials and should remain excluded from version control via `.gitignore`.
+
+For running automated tests, copy `.env.test.example` to `.env.test` in `acio-hackathon-mirro/` and configure your test MySQL credentials:
+
+| Test Variable (`.env.test`) | Default | Description |
+| --- | --- | --- |
+| `TEST_DB_HOST` | `127.0.0.1` | Test MySQL / MariaDB hostname |
+| `TEST_DB_PORT` | `3306` | Test MySQL / MariaDB TCP port |
+| `TEST_DB_USER` | `root` | Test database user |
+| `TEST_DB_PASSWORD` | `""` | Test database password |
+| `TEST_DB_NAME` | `mirro_test` | Target test database schema |
+| `ALLOW_NON_TEST_DB` | `false` | Set `true` only if `TEST_DB_NAME` does not include the word `test` |
+| `ENABLE_EVAL_HOOKS` | `true` | Enables `/api/eval/session` inside isolated test runs |
 
 ---
 
@@ -72,7 +84,7 @@ All variables defined in `.env.example` and read by `src/config/env.js`:
    ```bash
    mysql -u root -p mirro < sql/schema.sql
    ```
-   This creates all **14 tables** (`users`, `sessions`, `workspaces`, `workspace_members`, `boards`, `board_members`, `board_objects`, `board_snapshots`, `board_updates`, `board_versions`, `templates`, `share_links`, `activity_logs`, `user_audit_logs`) and inserts 3 active starter templates (`sprint-retro`, `user-journey`, `system-design`) using idempotent `INSERT IGNORE`.
+   This creates all **16 tables** (`users`, `sessions`, `workspaces`, `workspace_members`, `boards`, `board_members`, `board_objects`, `board_snapshots`, `board_updates`, `board_versions`, `board_comments`, `notifications`, `templates`, `share_links`, `activity_logs`, `user_audit_logs`) and inserts 3 active starter templates (`sprint-retro`, `user-journey`, `system-design`) using idempotent `INSERT IGNORE`.
 
 ---
 
@@ -133,27 +145,21 @@ Expected response:
 
 ## 8. Running Tests
 
-Mirro uses **Node 22's built-in test runner (`node:test`)** with zero external test dependencies.
+Mirro uses **Node 22's built-in test runner (`node:test`)** against real MySQL/MariaDB configured in **`.env.test`** (zero mocked DBs).
 
-Run **all 4 test sets + code coverage + plain-English reports** with **one command**:
+Run **all 178 checks across all 6 test sets + coverage + HTML report** with **one command**:
 
 ```bash
 npm test
 ```
 
-This prints a plain-English summary in the terminal and automatically saves readable reports to:
-- `tests/reports/test-report.html` (open in any web browser)
-- `tests/reports/test-report.md`
+What `npm test` does automatically:
+1. Connects to MySQL using **`.env.test`** (`TEST_DB_*` + `ALLOW_NON_TEST_DB` if needed) and ensures all 16 schema tables exist.
+2. Runs all **20 integration test files** (`167` real-MySQL checks covering M1–M5, CRDT, Presence, Security/IDOR, Eval API, and the 2,000-object benchmark) with `src/**/*.js` code coverage.
+3. Auto-starts a temporary `server.js` test instance with `ENABLE_EVAL_HOOKS=true` and runs **Set 5** (`tests/api-rbac.test.js`, `11` HTTP + 4-role RBAC groups).
+4. Saves the complete visual report to **`tests/reports/test-report.html`** (open in any web browser) and **`tests/reports/test-report.md`**.
 
-Set 4 (Live Server & MySQL checks) is detected automatically: when running offline, Sets 1–3 (`113` checks) run and pass while Set 4 (`9` live feature groups) is cleanly marked `Skipped` (`122` total checks).
-
-To include Set 4 (live MySQL & API role checks) inside `npm test`:
-1. Temporarily set `ENABLE_EVAL_HOOKS=true` in `.env`.
-2. Terminal 1: `npm start`
-3. Terminal 2: `npm test`
-4. Stop the server (`Ctrl + C`) and set `ENABLE_EVAL_HOOKS=false` back in `.env`.
-
-See [Unit Testing Guide](../07-testing/unit-testing-guide.md) and [Testing Strategy](../07-testing/testing-strategy.md) for details.
+See [Testing Execution Guide](../07-testing/unit-testing-guide.md) and [Testing Strategy](../07-testing/testing-strategy.md) for details.
 
 ---
 

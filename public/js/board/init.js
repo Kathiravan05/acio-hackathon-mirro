@@ -5,7 +5,9 @@ function setTool(nextTool) {
   for (const btn of toolRail.querySelectorAll('.rail-btn')) {
     btn.classList.toggle('active', btn.dataset.tool === nextTool);
   }
-  canvasHint.textContent = canEdit ? (TOOL_HINTS[nextTool] || '') : 'Read-only · Drag to pan · Ctrl+Wheel to zoom';
+  canvasHint.textContent = canEdit
+    ? (TOOL_HINTS[nextTool] || '')
+    : (canComment ? 'Commenter · Click any object to comment or reply · Drag to pan' : 'Read-only · Drag to pan · Ctrl+Wheel to zoom');
   updateCursor();
 }
 
@@ -238,6 +240,22 @@ editSelectedBtn.addEventListener('mousedown', (e) => {
   if (editingId) e.preventDefault();
 });
 
+if (commentSelectedBtn) {
+  commentSelectedBtn.addEventListener('click', () => {
+    if (selectedIds.size !== 1 || !commentsCtrl) return;
+    const targetObj = findObj([...selectedIds][0]);
+    if (!targetObj) return;
+    commentsCtrl.open({
+      target: {
+        objectId: targetObj.id,
+        label: `Pinned to ${TYPE_LABELS[targetObj.type] || targetObj.type}`,
+      },
+      filter: 'object',
+      focusComposer: canComment,
+    });
+  });
+}
+
 editSelectedBtn.addEventListener('click', () => {
   if (selectedIds.size !== 1) return;
   const targetId = [...selectedIds][0];
@@ -342,6 +360,7 @@ if (historyBtn) {
       boardId,
       boardName: currentBoardName,
       canEdit,
+      canCompact: isOwner,
       onToast: showToast,
       onRestored: (res) => {
         if (res?.boardName) {
@@ -353,12 +372,68 @@ if (historyBtn) {
           boardBgColor = normalizeHex(res.bgColor, '#F8FAFC');
           updateBoardBgUI();
         }
-        // If WS isn't connected, pull the restored snapshot directly via REST
+        // If WS isn't connected, pull the restored snapshot & comments directly via REST
         if (typeof realtimeSync === 'undefined' || !realtimeSync.isActive()) {
           refreshBoard().catch(() => {});
+          if (commentsCtrl) commentsCtrl.load();
         }
       },
     });
+  });
+}
+
+let commentsCtrl = null;
+let notifCenter = null;
+
+function getCommentPinSummary() {
+  return commentsCtrl ? commentsCtrl.getOpenPinSummary() : { byObject: new Map(), canvasPins: [] };
+}
+
+function handleBoardCommentEvent(msg) {
+  if (commentsCtrl) commentsCtrl.handleWsEvent(msg);
+}
+
+function handleBoardNotificationEvent(msg) {
+  if (msg?.type === 'notification:new' && msg.notification && notifCenter) {
+    notifCenter.pushLive(msg.notification);
+  }
+}
+
+function openCommentFromCanvas(info) {
+  if (!commentsCtrl) return;
+  if (info.objectId) {
+    const obj = typeof findObj === 'function' ? findObj(info.objectId) : null;
+    const label = info.label || (obj ? `Pinned to ${TYPE_LABELS[obj.type] || obj.type}` : 'Object');
+    commentsCtrl.open({
+      target: {
+        objectId: info.objectId,
+        label,
+      },
+      commentId: info.commentId || null,
+      filter: 'object',
+      focusComposer: Boolean(info.focusComposer),
+    });
+    return;
+  }
+  if (info.commentId && !info.focusComposer) {
+    commentsCtrl.open({ commentId: info.commentId });
+    return;
+  }
+  commentsCtrl.open({
+    target: {
+      objectId: null,
+      anchorX: info.anchorX ?? null,
+      anchorY: info.anchorY ?? null,
+      label: info.label || null,
+    },
+    filter: 'open',
+    focusComposer: Boolean(info.focusComposer),
+  });
+}
+
+if (commentsBtn) {
+  commentsBtn.addEventListener('click', () => {
+    if (commentsCtrl) commentsCtrl.open({ target: null });
   });
 }
 
@@ -400,6 +475,8 @@ function showAccessDenied() {
   redoBtn.style.display = 'none';
   activityBtn.style.display = 'none';
   if (historyBtn) historyBtn.style.display = 'none';
+  if (commentsBtn) commentsBtn.style.display = 'none';
+  if (notifBtn) notifBtn.style.display = 'none';
   shareBtn.style.display = 'none';
   toolRail.style.display = 'none';
   selectionBar.hidden = true;
@@ -417,6 +494,8 @@ function applyBoardRoleUI(nextRole, { announce = false, sharedByName = null, sha
   const role = String(nextRole || 'viewer');
   isOwner = role === 'owner';
   canEdit = role === 'owner' || role === 'editor';
+  canComment = role === 'owner' || role === 'editor' || role === 'commenter';
+  if (commentsCtrl) commentsCtrl.setRole(role);
 
   roleBadgeEl.textContent = role;
   if (sharedByName !== null) {
@@ -446,7 +525,9 @@ function applyBoardRoleUI(nextRole, { announce = false, sharedByName = null, sha
   } else if (!prevCanEdit && activeTool === 'hand') {
     setTool('select');
   } else {
-    canvasHint.textContent = canEdit ? (TOOL_HINTS[activeTool] || '') : 'Read-only · Drag to pan · Ctrl+Wheel to zoom';
+    canvasHint.textContent = canEdit
+      ? (TOOL_HINTS[activeTool] || '')
+      : (canComment ? 'Commenter · Click any object to comment or reply · Drag to pan' : 'Read-only · Drag to pan · Ctrl+Wheel to zoom');
   }
 
   if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
@@ -520,7 +601,93 @@ async function init() {
     fitToContent();
     startRealtimeBoard(board);
 
+    if (typeof createCommentsController === 'function') {
+      commentsCtrl = createCommentsController({
+        boardId,
+        countBadgeEl: commentsCountBadge,
+        onCommentsChanged: () => scheduleRender(),
+        onJumpToAnchor: (c) => {
+          const rect = canvas.getBoundingClientRect();
+          const drawerOpen = Boolean(document.querySelector('.comments-drawer'));
+          const drawerOffset = drawerOpen && rect.width > 760 ? 390 : 0;
+          const visibleCenterX = (rect.width - drawerOffset) / 2;
+          const visibleCenterY = rect.height / 2;
+          if (c.objectId) {
+            const obj = findObj(c.objectId);
+            if (obj) {
+              const b = getBounds(obj);
+              panX = visibleCenterX - ((b.minX + b.maxX) / 2) * zoom;
+              panY = visibleCenterY - ((b.minY + b.maxY) / 2) * zoom;
+              commentFocusObjectId = obj.id;
+              commentFocusPin = null;
+              if (canEdit) selectedIds = new Set([obj.id]);
+              updateSelectionUI();
+              scheduleRender();
+              return;
+            }
+          }
+          if (c.anchorX !== null && c.anchorY !== null) {
+            panX = visibleCenterX - Number(c.anchorX) * zoom;
+            panY = visibleCenterY - Number(c.anchorY) * zoom;
+            commentFocusObjectId = null;
+            commentFocusPin = { x: Number(c.anchorX), y: Number(c.anchorY) };
+            scheduleRender();
+          }
+        },
+        onHoverAnchor: (c) => {
+          if (!c) {
+            commentHoverObjectId = null;
+            commentHoverPin = null;
+          } else if (c.objectId) {
+            commentHoverObjectId = c.objectId;
+            commentHoverPin = null;
+          } else if (c.anchorX !== null && c.anchorY !== null) {
+            commentHoverObjectId = null;
+            commentHoverPin = { x: Number(c.anchorX), y: Number(c.anchorY) };
+          } else {
+            commentHoverObjectId = null;
+            commentHoverPin = null;
+          }
+          scheduleRender();
+        },
+        onClose: () => {
+          commentFocusObjectId = null;
+          commentFocusPin = null;
+          commentHoverObjectId = null;
+          commentHoverPin = null;
+          scheduleRender();
+        },
+        hasObject: (id) => Boolean(findObj(id)),
+        onToast: showToast,
+      });
+      commentsCtrl.setRole(board.role, me.user?.id || '');
+      commentsCtrl.load();
+    }
+
+    if (typeof createNotificationCenter === 'function' && notifBtn) {
+      notifCenter = createNotificationCenter({
+        buttonEl: notifBtn,
+        badgeEl: notifBadge,
+        popoverEl: notifPopover,
+        onNavigate: (item) => {
+          if (item.boardId && String(item.boardId) === String(boardId) && item.commentId && commentsCtrl) {
+            commentsCtrl.open({ commentId: item.commentId });
+          } else if (item.boardId) {
+            const suffix = item.commentId ? `?comment=${encodeURIComponent(item.commentId)}` : '';
+            window.location.href = `/board/${encodeURIComponent(item.boardId)}${suffix}`;
+          }
+        },
+        onToast: showToast,
+      });
+      notifCenter.refresh();
+    }
+
     const params = new URLSearchParams(window.location.search);
+    const jumpCommentId = params.get('comment');
+    if (jumpCommentId && commentsCtrl) {
+      window.history.replaceState({}, '', window.location.pathname);
+      commentsCtrl.open({ commentId: jumpCommentId });
+    }
     if (isOwner && params.get('new') === '1') {
       window.history.replaceState({}, '', window.location.pathname);
       boardTitleInput.focus();

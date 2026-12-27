@@ -6,7 +6,7 @@
  */
 import { WebSocketServer, WebSocket } from 'ws';
 import { hasBoardRole, makeId } from '../../utils/crypto.js';
-import { authenticateBoardSocket, parseBoardSocketPath } from './realtime.auth.js';
+import { authenticateBoardSocket, authenticateUserSocket, parseBoardSocketPath } from './realtime.auth.js';
 import { defaultRoomManager } from './realtime.rooms.js';
 import { createPresenceTracker } from './realtime.presence.js';
 
@@ -62,6 +62,10 @@ export function attachRealtimeGateway(
   const wss = new WebSocketServer({ noServer: true, maxPayload });
   /** @type {Map<string, Set<import('ws').WebSocket>>} */
   const boardSockets = new Map();
+  /** @type {Map<string, Set<import('ws').WebSocket>>} */
+  const userSockets = new Map();
+  /** @type {Map<string, Set<import('ws').WebSocket>>} */
+  const userBoardSockets = new Map();
 
   function addSocket(boardId, ws) {
     let set = boardSockets.get(boardId);
@@ -70,15 +74,54 @@ export function attachRealtimeGateway(
       boardSockets.set(boardId, set);
     }
     set.add(ws);
+    const userId = ws.clientMeta?.userId;
+    if (userId) {
+      let uSet = userBoardSockets.get(userId);
+      if (!uSet) {
+        uSet = new Set();
+        userBoardSockets.set(userId, uSet);
+      }
+      uSet.add(ws);
+    }
+  }
+
+  function addUserSocket(userId, ws) {
+    let set = userSockets.get(userId);
+    if (!set) {
+      set = new Set();
+      userSockets.set(userId, set);
+    }
+    set.add(ws);
+  }
+
+  function removeUserSocket(ws) {
+    const meta = ws.clientMeta;
+    if (!meta?.userId) return;
+    const set = userSockets.get(meta.userId);
+    if (set) {
+      set.delete(ws);
+      if (set.size === 0) userSockets.delete(meta.userId);
+    }
   }
 
   function removeSocket(ws) {
     const meta = ws.clientMeta;
     if (!meta) return;
+    if (meta.scope === 'notifications') {
+      removeUserSocket(ws);
+      return;
+    }
     const set = boardSockets.get(meta.boardId);
     if (set) {
       set.delete(ws);
       if (set.size === 0) boardSockets.delete(meta.boardId);
+    }
+    if (meta.userId) {
+      const uSet = userBoardSockets.get(meta.userId);
+      if (uSet) {
+        uSet.delete(ws);
+        if (uSet.size === 0) userBoardSockets.delete(meta.userId);
+      }
     }
     roomManager.releaseRoomSocket(meta.boardId, ws);
     const leftEntry = presenceTracker.leave(meta.boardId, meta.connectionId);
@@ -152,11 +195,85 @@ export function attachRealtimeGateway(
     return targets.length;
   }
 
+  function notifyUser(userId, message) {
+    if (!userId || !message) return 0;
+    const encoded = typeof message === 'string' ? message : JSON.stringify(message);
+    let sent = 0;
+    const notifSet = userSockets.get(userId);
+    const boardSet = userBoardSockets.get(userId);
+    if (notifSet) {
+      for (const client of notifSet) {
+        if (client.readyState !== WebSocket.OPEN) continue;
+        client.send(encoded);
+        sent += 1;
+      }
+    }
+    if (boardSet) {
+      for (const client of boardSet) {
+        if (client.readyState !== WebSocket.OPEN) continue;
+        client.send(encoded);
+        sent += 1;
+      }
+    }
+    return sent;
+  }
+
   roomManager.setBroadcastHandler(broadcastToBoard);
   roomManager.setAccessChangeHandler(handleAccessChange);
+  if (typeof roomManager.setUserNotifyHandler === 'function') {
+    roomManager.setUserNotifyHandler(notifyUser);
+  }
 
   wss.on('connection', (ws) => {
     const meta = ws.clientMeta;
+
+    if (meta.scope === 'notifications') {
+      addUserSocket(meta.userId, ws);
+      sendJson(ws, {
+        type: 'ws:connected',
+        connectionId: meta.connectionId,
+        scope: 'notifications',
+        user: {
+          id: meta.userId,
+          name: meta.userName,
+          color: meta.userColor,
+        },
+        serverTime: Date.now(),
+      });
+
+      ws.on('pong', () => {
+        if (ws.clientMeta) ws.clientMeta.isAlive = true;
+      });
+
+      ws.on('message', (rawData, isBinary) => {
+        if (isBinary) {
+          sendJson(ws, { type: 'ws:error', error: 'Binary frames are not supported on this endpoint' });
+          return;
+        }
+        let msg;
+        try {
+          msg = JSON.parse(String(rawData || ''));
+        } catch {
+          sendJson(ws, { type: 'ws:error', error: 'Invalid JSON message' });
+          return;
+        }
+        if (msg?.type === 'ping') {
+          sendJson(ws, { type: 'pong', ts: Date.now() });
+          return;
+        }
+        sendJson(ws, { type: 'ws:error', error: 'Unsupported message type on notifications socket' });
+      });
+
+      ws.on('close', () => {
+        removeSocket(ws);
+      });
+
+      ws.on('error', () => {
+        removeSocket(ws);
+      });
+      return;
+    }
+
     addSocket(meta.boardId, ws);
     roomManager.addSocketToRoom(meta.boardId, ws).catch((err) => {
       console.error('Room join error:', err.message);
@@ -366,6 +483,37 @@ export function attachRealtimeGateway(
       return;
     }
 
+    if (parsedUrl.pathname === '/ws/notifications') {
+      let auth;
+      try {
+        auth = await authenticateUserSocket(req, parsedUrl);
+      } catch (err) {
+        console.error('Notifications WebSocket auth error:', err);
+        rejectUpgrade(socket, 500, 'WebSocket authentication failed');
+        return;
+      }
+
+      if (!auth.ok) {
+        rejectUpgrade(socket, auth.status, auth.error);
+        return;
+      }
+
+      if (socket.destroyed) return;
+
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.clientMeta = {
+          connectionId: makeId('wsn'),
+          scope: 'notifications',
+          userId: auth.user.id,
+          userName: auth.user.name,
+          userColor: auth.user.color,
+          isAlive: true,
+        };
+        wss.emit('connection', ws, req);
+      });
+      return;
+    }
+
     const boardId = parseBoardSocketPath(parsedUrl.pathname);
     if (!boardId) {
       rejectUpgrade(socket, 404, 'WebSocket endpoint not found');
@@ -440,9 +588,14 @@ export function attachRealtimeGateway(
     for (const [bId, set] of boardSockets.entries()) {
       stats[bId] = set.size;
     }
+    let notificationConnections = 0;
+    for (const set of userSockets.values()) {
+      notificationConnections += set.size;
+    }
     return {
       roomCount: boardSockets.size,
       totalConnections: wss.clients.size,
+      notificationConnections,
       boards: stats,
       crdt: roomManager.getRoomStats(),
       presence: presenceTracker.getStats(),
@@ -460,6 +613,8 @@ export function attachRealtimeGateway(
       client.terminate();
     }
     boardSockets.clear();
+    userSockets.clear();
+    userBoardSockets.clear();
     presenceTracker.clear();
     await roomManager.shutdown();
     return new Promise((resolve) => {
@@ -467,5 +622,5 @@ export function attachRealtimeGateway(
     });
   }
 
-  return { wss, roomManager, getRoomStats, getBoardSockets, broadcastToBoard, close };
+  return { wss, roomManager, getRoomStats, getBoardSockets, broadcastToBoard, notifyUser, close };
 }

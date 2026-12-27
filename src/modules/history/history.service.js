@@ -14,6 +14,7 @@ import {
   getLatestSnapshot,
   getUpdateLogStats,
   compactBoardSnapshot,
+  encodeSnapshotBlob,
   listBoardVersions,
   findBoardVersionById,
   insertBoardVersion,
@@ -69,7 +70,7 @@ export async function captureBoardState(boardId) {
 export async function getBoardVersionHistory(boardId) {
   const [versions, snapshot, updateStats] = await Promise.all([
     listBoardVersions(boardId, 50),
-    getLatestSnapshot(boardId).catch(() => null),
+    getLatestSnapshot(boardId, { includeBlob: false }).catch(() => null),
     getUpdateLogStats(boardId).catch(() => ({ count: 0, totalBytes: 0, maxSeq: 0 })),
   ]);
   return {
@@ -134,7 +135,7 @@ export async function compactBoard(boardId) {
   const [captured, stats, latestSnap] = await Promise.all([
     captureBoardState(boardId),
     getUpdateLogStats(boardId),
-    getLatestSnapshot(boardId),
+    getLatestSnapshot(boardId, { includeBlob: false }),
   ]);
   const nextSeq = Math.max(stats.maxSeq, latestSnap?.seqNum || 0) + 1;
   const result = await compactBoardSnapshot({
@@ -157,15 +158,39 @@ async function persistRestoredStateToDb(boardId, restored, nextSeq) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await conn.query('DELETE FROM board_objects WHERE board_id = ?', [boardId]);
 
+    // Upsert restored objects in place so existing IDs are never deleted
+    // (a blanket DELETE triggers ON DELETE SET NULL on board_comments.object_id).
+    const keepIds = [];
     for (const obj of restored.objects) {
+      keepIds.push(obj.id);
       await conn.query(
         `INSERT INTO board_objects (
            id, board_id, type, x, y, w, h, text, color, rotation,
            text_color, font_family, font_size, is_bold, is_italic, bg_color,
            flip_x, flip_y, text_align, text_valign, z_index
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           board_id = VALUES(board_id),
+           type = VALUES(type),
+           x = VALUES(x),
+           y = VALUES(y),
+           w = VALUES(w),
+           h = VALUES(h),
+           text = VALUES(text),
+           color = VALUES(color),
+           rotation = VALUES(rotation),
+           text_color = VALUES(text_color),
+           font_family = VALUES(font_family),
+           font_size = VALUES(font_size),
+           is_bold = VALUES(is_bold),
+           is_italic = VALUES(is_italic),
+           bg_color = VALUES(bg_color),
+           flip_x = VALUES(flip_x),
+           flip_y = VALUES(flip_y),
+           text_align = VALUES(text_align),
+           text_valign = VALUES(text_valign),
+           z_index = VALUES(z_index)`,
         [
           obj.id,
           boardId,
@@ -192,6 +217,16 @@ async function persistRestoredStateToDb(boardId, restored, nextSeq) {
       );
     }
 
+    if (keepIds.length > 0) {
+      const placeholders = keepIds.map(() => '?').join(', ');
+      await conn.query(
+        `DELETE FROM board_objects WHERE board_id = ? AND id NOT IN (${placeholders})`,
+        [boardId, ...keepIds],
+      );
+    } else {
+      await conn.query('DELETE FROM board_objects WHERE board_id = ?', [boardId]);
+    }
+
     const metaFields = ['bg_color = ?', 'updated_at = CURRENT_TIMESTAMP'];
     const metaVals = [restored.bgColor];
     if (restored.boardName) {
@@ -200,6 +235,7 @@ async function persistRestoredStateToDb(boardId, restored, nextSeq) {
     }
     await conn.query(`UPDATE boards SET ${metaFields.join(', ')} WHERE id = ?`, [...metaVals, boardId]);
 
+    const storedSnapBlob = encodeSnapshotBlob(restored.stateBlob);
     await conn.query(
       `INSERT INTO board_snapshots (board_id, seq_num, state_blob, object_count, byte_size, updated_at)
        VALUES (?, ?, ?, ?, ?, ?)
@@ -209,7 +245,7 @@ async function persistRestoredStateToDb(boardId, restored, nextSeq) {
          object_count = VALUES(object_count),
          byte_size = VALUES(byte_size),
          updated_at = VALUES(updated_at)`,
-      [boardId, nextSeq, restored.stateBlob, restored.objects.length, restored.stateBlob.length, Date.now()],
+      [boardId, nextSeq, storedSnapBlob, restored.objects.length, storedSnapBlob.length, Date.now()],
     );
     await conn.query('DELETE FROM board_updates WHERE board_id = ?', [boardId]);
     await conn.commit();
@@ -278,7 +314,7 @@ export async function restoreBoardVersion(boardId, versionId, userId) {
 
   const [stats, latestSnap] = await Promise.all([
     getUpdateLogStats(boardId),
-    getLatestSnapshot(boardId),
+    getLatestSnapshot(boardId, { includeBlob: false }),
   ]);
   const nextSeq = Math.max(stats.maxSeq, latestSnap?.seqNum || 0) + 1;
 
@@ -289,6 +325,9 @@ export async function restoreBoardVersion(boardId, versionId, userId) {
   let stateBlobToPersist = restored.stateBlob;
 
   if (hasLiveRoom) {
+    if (typeof defaultRoomManager.flushRoom === 'function') {
+      await defaultRoomManager.flushRoom(boardId).catch(() => null);
+    }
     restoreDelta = defaultRoomManager.replaceRoomState(
       boardId,
       restored.objects,
@@ -329,6 +368,13 @@ export async function restoreBoardVersion(boardId, versionId, userId) {
   defaultRoomManager.markRoomCompacted(boardId, nextSeq);
   if (restoreDelta) {
     defaultRoomManager.broadcastSyncDelta(boardId, restoreDelta, 'restore');
+  }
+  if (typeof defaultRoomManager.broadcastBoardEvent === 'function') {
+    defaultRoomManager.broadcastBoardEvent(boardId, {
+      type: 'comment:reload',
+      boardId,
+      reason: 'restore',
+    });
   }
 
   await logActivity(

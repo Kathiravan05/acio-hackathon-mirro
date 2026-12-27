@@ -4,6 +4,7 @@
 // Run with: npm run test:api
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { connectTestDatabase, cleanupTestUsersAndBoards } from './setup/test-db.js';
 
 const BASE = (process.env.MIRRO_TEST_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const RUN_ID = `${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
@@ -30,7 +31,7 @@ async function request(method, path, { token, body, redirect = 'follow' } = {}) 
 
 function showApiCase(num, testing, returned) {
   if (process.env.MIRRO_VERBOSE !== '1') return;
-  console.log(`\n  [API ${String(num).padStart(2, '0')}/09] Testing : ${testing}`);
+  console.log(`\n  [API ${String(num).padStart(2, '0')}/11] Testing : ${testing}`);
   console.log(`                Returned: ${returned}`);
 }
 
@@ -98,6 +99,23 @@ test('Live Server, Database & Multi-User Board Checks', async (t) => {
       assert.equal(regB.status, 201);
       tokenB = regB.data.token;
       userBId = regB.data.user?.id;
+
+      // When direct test DB credentials are available, verify passwords are never stored plaintext
+      const dbProbe = await connectTestDatabase();
+      if (dbProbe.available && dbProbe.pool) {
+        try {
+          const [uRows] = await dbProbe.pool.execute(
+            'SELECT password_hash FROM users WHERE email = ?',
+            [emailA],
+          );
+          if (uRows.length > 0) {
+            assert.notEqual(uRows[0].password_hash, pass, 'Plaintext password leaked into users table');
+            assert.match(String(uRows[0].password_hash), /^[0-9a-f]{32}:[0-9a-f]{128}$/i);
+          }
+        } finally {
+          await dbProbe.pool.end().catch(() => {});
+        }
+      }
       assert.ok(tokenB && userBId);
 
       // Register fail: duplicate email
@@ -884,8 +902,297 @@ test('Live Server, Database & Multi-User Board Checks', async (t) => {
         `evalSession=${session.status}, viewerWrite=403, commenterWrite=403, editorWrite=${edWrite.status}, editorRename=403, viewerBg=403, commenterBg=403, editorBg=${edBg.status} (${edBg.data.bgColor}), outsiderLogs=403`,
       );
     });
+
+    // 10. M4: Version History, Compaction & Reversible Restore in real MySQL (preserving anchored comments)
+    await t.test('10. Version history checkpoints, compaction, and reversible restore preserve objects and comments in MySQL', async () => {
+      const m4Board = await request('POST', '/api/boards', {
+        token: tokenA,
+        body: { name: 'M4 Live Restore Board', workspaceId: wsDefaultA },
+      });
+      assert.equal(m4Board.status, 201);
+      const m4BoardId = m4Board.data.board.id;
+
+      try {
+        // Invite Bob as commenter
+        const inv = await request('POST', `/api/boards/${m4BoardId}/members`, {
+          token: tokenA,
+          body: { email: emailB, role: 'commenter' },
+        });
+        assert.equal(inv.status, 200);
+
+        // Create two objects & anchor a comment to obj1
+        const o1 = await request('POST', `/api/boards/${m4BoardId}/objects`, {
+          token: tokenA,
+          body: { type: 'sticky', x: 40, y: 40, text: 'Sticky One' },
+        });
+        const o2 = await request('POST', `/api/boards/${m4BoardId}/objects`, {
+          token: tokenA,
+          body: { type: 'rect', x: 320, y: 40, text: 'Box Two' },
+        });
+        assert.equal(o1.status, 201);
+        assert.equal(o2.status, 201);
+        const obj1Id = o1.data.object.id;
+        const obj2Id = o2.data.object.id;
+
+        const cmt = await request('POST', `/api/boards/${m4BoardId}/comments`, {
+          token: tokenB,
+          body: { body: 'Keep anchored after restore', objectId: obj1Id },
+        });
+        assert.equal(cmt.status, 201);
+
+        // Commenter cannot save versions (403); Owner saves Checkpoint 1 (201)
+        assert.equal(
+          (await request('POST', `/api/boards/${m4BoardId}/versions`, {
+            token: tokenB,
+            body: { label: 'Blocked' },
+          })).status,
+          403,
+        );
+        const v1 = await request('POST', `/api/boards/${m4BoardId}/versions`, {
+          token: tokenA,
+          body: { label: 'Checkpoint 1' },
+        });
+        assert.equal(v1.status, 201);
+        const versionId = v1.data.version.id;
+        assert.equal(v1.data.version.objectCount, 2);
+
+        // GET /versions returns metadata without raw stateBlob
+        const listVer = await request('GET', `/api/boards/${m4BoardId}/versions`, { token: tokenA });
+        assert.equal(listVer.status, 200);
+        assert.ok(listVer.data.versions.some((v) => v.id === versionId));
+        assert.equal(listVer.data.versions[0].stateBlob, undefined);
+
+        // Delete obj2 then restore Checkpoint 1
+        assert.equal(
+          (await request('DELETE', `/api/boards/${m4BoardId}/objects/${obj2Id}`, { token: tokenA })).status,
+          200,
+        );
+        assert.equal(
+          (await request('GET', `/api/boards/${m4BoardId}/objects`, { token: tokenA })).data.objects.length,
+          1,
+        );
+
+        // Missing version returns 404; commenter restore returns 403
+        assert.equal(
+          (await request('POST', `/api/boards/${m4BoardId}/versions/ver_missing/restore`, { token: tokenA })).status,
+          404,
+        );
+        assert.equal(
+          (await request('POST', `/api/boards/${m4BoardId}/versions/${versionId}/restore`, { token: tokenB })).status,
+          403,
+        );
+
+        const restored = await request('POST', `/api/boards/${m4BoardId}/versions/${versionId}/restore`, {
+          token: tokenA,
+        });
+        assert.equal(restored.status, 200);
+        assert.equal(restored.data.objectCount, 2);
+        assert.ok(restored.data.backupVersionId);
+
+        // Both objects restored AND object-anchored comment still points to obj1Id
+        const objsAfter = await request('GET', `/api/boards/${m4BoardId}/objects`, { token: tokenA });
+        assert.equal(objsAfter.status, 200);
+        assert.equal(objsAfter.data.objects.length, 2);
+
+        const cmtsAfter = await request('GET', `/api/boards/${m4BoardId}/comments`, { token: tokenB });
+        assert.equal(cmtsAfter.status, 200);
+        assert.equal(cmtsAfter.data.comments[0].objectId, obj1Id);
+
+        // Manual compaction (commenter 403, owner 200)
+        assert.equal(
+          (await request('POST', `/api/boards/${m4BoardId}/compact`, { token: tokenB })).status,
+          403,
+        );
+        const compacted = await request('POST', `/api/boards/${m4BoardId}/compact`, { token: tokenA });
+        assert.equal(compacted.status, 200);
+        assert.equal(compacted.data.compaction.objectCount, 2);
+
+        showApiCase(
+          10,
+          'M4 versions list/save/restore/compact + retaining board_comments.object_id across real MySQL restore',
+          `saved=${v1.status}, restored=${restored.status} (objs=${objsAfter.data.objects.length}, commentObjectId=${cmtsAfter.data.comments[0].objectId}), compacted=${compacted.status}`,
+        );
+      } finally {
+        await request('DELETE', `/api/boards/${m4BoardId}`, { token: tokenA });
+      }
+    });
+
+    // 11. M5: Comments, @all/Self/Duplicate-Name/Non-Member Validation & Private Notifications in real MySQL
+    await t.test('11. Threaded comments, @all, self-mention/duplicate-name guards, and private notifications persist in MySQL', async () => {
+      // Register a 3rd user with the same display name as Bob ("Bob Test") and a viewer-role eval board
+      const emailBob2 = `collab2_${RUN_ID}@example.test`;
+      const regBob2 = await request('POST', '/api/auth/register', {
+        body: { name: 'Bob Test', email: emailBob2, password: pass },
+      });
+      assert.equal(regBob2.status, 201);
+      const tokenBob2 = regBob2.data.token;
+
+      const m5Board = await request('POST', '/api/boards', {
+        token: tokenA,
+        body: { name: 'M5 Live Comments Board', workspaceId: wsDefaultA },
+      });
+      assert.equal(m5Board.status, 201);
+      const m5BoardId = m5Board.data.board.id;
+
+      const outsiderEmail = `outsider_${RUN_ID}@example.test`;
+      const regOutsider = await request('POST', '/api/auth/register', {
+        body: { name: 'Outsider Eve', email: outsiderEmail, password: pass },
+      });
+      assert.equal(regOutsider.status, 201);
+      const tokenOutsider = regOutsider.data.token;
+
+      try {
+        // Invite Bob1 (commenter), Bob2 (viewer)
+        assert.equal(
+          (await request('POST', `/api/boards/${m5BoardId}/members`, {
+            token: tokenA,
+            body: { email: emailB, role: 'commenter' },
+          })).status,
+          200,
+        );
+        assert.equal(
+          (await request('POST', `/api/boards/${m5BoardId}/members`, {
+            token: tokenA,
+            body: { email: emailBob2, role: 'viewer' },
+          })).status,
+          200,
+        );
+        const objRes = await request('POST', `/api/boards/${m5BoardId}/objects`, {
+          token: tokenA,
+          body: { type: 'sticky', x: 100, y: 120, text: 'Review card' },
+        });
+        assert.equal(objRes.status, 201);
+        const objId = objRes.data.object.id;
+
+        // Outsider blocked (403); viewer can read (200) but cannot post (403)
+        assert.equal(
+          (await request('GET', `/api/boards/${m5BoardId}/comments`, { token: tokenOutsider })).status,
+          403,
+        );
+        assert.equal(
+          (await request('GET', `/api/boards/${m5BoardId}/comments`, { token: tokenBob2 })).status,
+          200,
+        );
+        assert.equal(
+          (await request('POST', `/api/boards/${m5BoardId}/comments`, {
+            token: tokenBob2,
+            body: { body: 'Viewer denied', objectId: objId },
+          })).status,
+          403,
+        );
+
+        // Self-mention -> 400
+        const selfMention = await request('POST', `/api/boards/${m5BoardId}/comments`, {
+          token: tokenA,
+          body: { body: `Pinging @${emailA}`, objectId: objId },
+        });
+        assert.equal(selfMention.status, 400);
+        assert.match(selfMention.data.error, /cannot mention yourself/i);
+
+        // Non-member mention -> 400
+        const outsiderMention = await request('POST', `/api/boards/${m5BoardId}/comments`, {
+          token: tokenA,
+          body: { body: `Hey @${outsiderEmail}`, objectId: objId },
+        });
+        assert.equal(outsiderMention.status, 400);
+        assert.match(outsiderMention.data.error, /not part of this board/i);
+
+        // Duplicate display name -> 400 asking for email; exact email -> 201
+        const dupName = await request('POST', `/api/boards/${m5BoardId}/comments`, {
+          token: tokenA,
+          body: { body: 'Hey @Bob check this', objectId: objId },
+        });
+        assert.equal(dupName.status, 400);
+        assert.match(dupName.data.error, /email address/i);
+
+        const exactMention = await request('POST', `/api/boards/${m5BoardId}/comments`, {
+          token: tokenA,
+          body: { body: `Hey @${emailB} check exact email`, objectId: objId },
+        });
+        assert.equal(exactMention.status, 201);
+        const exactCommentId = exactMention.data.comment.id;
+
+        // @all mentions both Bobs (excluding author Alice) and notifies both
+        const allMention = await request('POST', `/api/boards/${m5BoardId}/comments`, {
+          token: tokenA,
+          body: { body: 'Heads up @all please review', objectId: objId },
+        });
+        assert.equal(allMention.status, 201);
+        assert.equal(allMention.data.comment.mentions.length, 2);
+
+        // Bob1 replies -> Alice gets comment_reply notification
+        const reply = await request('POST', `/api/boards/${m5BoardId}/comments`, {
+          token: tokenB,
+          body: { body: 'Looks good!', parentId: allMention.data.comment.id },
+        });
+        assert.equal(reply.status, 201);
+
+        // Non-author Bob1 cannot edit Alice's comment (403); Alice edits own comment (200); Bob1 resolves (200)
+        assert.equal(
+          (await request('PATCH', `/api/boards/${m5BoardId}/comments/${exactCommentId}`, {
+            token: tokenB,
+            body: { body: 'Hijack' },
+          })).status,
+          403,
+        );
+        assert.equal(
+          (await request('PATCH', `/api/boards/${m5BoardId}/comments/${exactCommentId}`, {
+            token: tokenA,
+            body: { body: `Updated for @${emailB}` },
+          })).status,
+          200,
+        );
+        const resolved = await request('PATCH', `/api/boards/${m5BoardId}/comments/${exactCommentId}/resolve`, {
+          token: tokenB,
+          body: { resolved: true },
+        });
+        assert.equal(resolved.status, 200);
+        assert.equal(resolved.data.comment.isResolved, true);
+
+        // Private notifications check & cross-user isolation
+        const notifsA = await request('GET', '/api/notifications', { token: tokenA });
+        const notifsB = await request('GET', '/api/notifications', { token: tokenB });
+        const notifsB2 = await request('GET', '/api/notifications', { token: tokenBob2 });
+        assert.equal(notifsA.status, 200);
+        assert.ok(notifsA.data.notifications.some((n) => n.type === 'comment_reply'));
+        assert.ok(notifsB.data.notifications.some((n) => n.type === 'mention'));
+        assert.ok(notifsB2.data.notifications.some((n) => n.type === 'mention' && n.boardId === m5BoardId));
+
+        const aliceNotifId = notifsA.data.notifications[0].id;
+        assert.equal(
+          (await request('POST', `/api/notifications/${aliceNotifId}/read`, { token: tokenB })).status,
+          404,
+        );
+        assert.equal(
+          (await request('POST', `/api/notifications/${aliceNotifId}/read`, { token: tokenA })).status,
+          200,
+        );
+        assert.equal(
+          (await request('POST', '/api/notifications/read-all', { token: tokenB })).status,
+          200,
+        );
+
+        // Delete root thread cascades reply
+        assert.equal(
+          (await request('DELETE', `/api/boards/${m5BoardId}/comments/${allMention.data.comment.id}`, {
+            token: tokenA,
+          })).status,
+          200,
+        );
+        const afterDel = await request('GET', `/api/boards/${m5BoardId}/comments`, { token: tokenA });
+        assert.equal(afterDel.data.comments.length, 1);
+
+        showApiCase(
+          11,
+          'M5 comments, @all/self/dup-name/outsider validation, replies, resolve, cascade delete & notification isolation',
+          `viewerPost=403, self=${selfMention.status}, outsider=${outsiderMention.status}, dup=${dupName.status}, exact=${exactMention.status}, @all=${allMention.status} (targets=${allMention.data.comment.mentions.length}), resolved=${resolved.data.comment.isResolved}, isolatedRead=404`,
+        );
+      } finally {
+        await request('DELETE', `/api/boards/${m5BoardId}`, { token: tokenA });
+      }
+    });
   } finally {
-    // Clean up test boards and extra workspaces
+    // Clean up test boards, extra workspaces, AND all created test/eval user accounts
     if (boardId && tokenA) {
       await request('DELETE', `/api/boards/${boardId}`, { token: tokenA });
     }
@@ -894,6 +1201,26 @@ test('Live Server, Database & Multi-User Board Checks', async (t) => {
     }
     if (evalBoardId && evalOwnerToken) {
       await request('DELETE', `/api/boards/${evalBoardId}`, { token: evalOwnerToken });
+    }
+    const dbCleanup = await connectTestDatabase();
+    if (dbCleanup.available && dbCleanup.pool) {
+      try {
+        await cleanupTestUsersAndBoards(dbCleanup.pool, {
+          emailPrefixes: [
+            `owner_${RUN_ID}`,
+            `collab_${RUN_ID}`,
+            `collab2_${RUN_ID}`,
+            `outsider_${RUN_ID}`,
+            `eval_${evalBoardId || '__none__'}`,
+          ],
+          boardIds: [boardId, evalBoardId].filter(Boolean),
+          workspaceIds: [wsTeamA, wsDefaultA].filter(Boolean),
+        });
+      } catch {
+        // Keep cleanup non-fatal so original assertion errors remain visible
+      } finally {
+        await dbCleanup.pool.end().catch(() => {});
+      }
     }
   }
 });

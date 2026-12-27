@@ -1,5 +1,5 @@
 -- Mirro MySQL Schema (Compatible with MySQL 8+ and MariaDB)
--- Every column here matches server/auth.js and server/server.js exactly.
+-- Every column here matches src/modules/authentication/* and server.js exactly.
 
 CREATE TABLE IF NOT EXISTS users (
   id VARCHAR(64) PRIMARY KEY,
@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- expires_at stores Unix timestamp in milliseconds (Date.now() + ...) to match server/auth.js
+-- expires_at stores Unix timestamp in milliseconds (Date.now() + ...) to match src/modules/authentication/*
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash VARCHAR(64) PRIMARY KEY,
   user_id VARCHAR(64) NOT NULL,
@@ -210,3 +210,47 @@ CREATE TABLE IF NOT EXISTS board_versions (
   CONSTRAINT fk_versions_user FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
 );
 
+-- M5: Threaded comments anchored to board objects or canvas coordinates
+CREATE TABLE IF NOT EXISTS board_comments (
+  id VARCHAR(64) PRIMARY KEY,
+  board_id VARCHAR(64) NOT NULL,
+  parent_id VARCHAR(64) NULL,
+  object_id VARCHAR(64) NULL,
+  anchor_x INT NULL,
+  anchor_y INT NULL,
+  body VARCHAR(2000) NOT NULL,
+  mentions_json JSON NULL,
+  is_resolved TINYINT(1) NOT NULL DEFAULT 0,
+  resolved_by VARCHAR(64) NULL,
+  resolved_at BIGINT NULL,
+  author_id VARCHAR(64) NULL,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
+  INDEX idx_comments_board_time (board_id, created_at),
+  INDEX idx_comments_object (board_id, object_id),
+  INDEX idx_comments_parent (parent_id),
+  CONSTRAINT fk_comments_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,
+  CONSTRAINT fk_comments_parent FOREIGN KEY (parent_id) REFERENCES board_comments(id) ON DELETE CASCADE,
+  CONSTRAINT fk_comments_object FOREIGN KEY (object_id) REFERENCES board_objects(id) ON DELETE SET NULL,
+  CONSTRAINT fk_comments_resolved_by FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_comments_author FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- M5: Private per-user in-app notifications (@mentions, replies, board invites, role updates)
+CREATE TABLE IF NOT EXISTS notifications (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL,
+  actor_id VARCHAR(64) NULL,
+  board_id VARCHAR(64) NULL,
+  comment_id VARCHAR(64) NULL,
+  type VARCHAR(32) NOT NULL,
+  title VARCHAR(160) NOT NULL,
+  body VARCHAR(255) NOT NULL DEFAULT '',
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL,
+  INDEX idx_notifications_user_time (user_id, is_read, created_at),
+  CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_notifications_actor FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_notifications_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE SET NULL,
+  CONSTRAINT fk_notifications_comment FOREIGN KEY (comment_id) REFERENCES board_comments(id) ON DELETE SET NULL
+);

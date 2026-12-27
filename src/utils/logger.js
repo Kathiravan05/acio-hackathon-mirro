@@ -43,8 +43,8 @@ export async function logUserAudit(userId, boardId, action, details = '') {
  * @returns {Promise<void>}
  */
 export async function logActivity(boardId, userId, action, details = '') {
-  try {
-    await pool.query(
+  const activityInsert = pool
+    .query(
       'INSERT INTO activity_logs (id, board_id, user_id, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       [
         makeId('log'),
@@ -54,9 +54,9 @@ export async function logActivity(boardId, userId, action, details = '') {
         String(details || '').slice(0, 255),
         Date.now(),
       ],
-    );
-  } catch (err) {
-    console.error('Activity log write failed:', err.message);
-  }
-  await logUserAudit(userId, boardId, action, details);
+    )
+    .catch((err) => {
+      console.error('Activity log write failed:', err.message);
+    });
+  await Promise.all([activityInsert, logUserAudit(userId, boardId, action, details)]);
 }

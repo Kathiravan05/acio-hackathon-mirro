@@ -2,12 +2,14 @@
  * Centralized environment configuration and runtime constants.
  * Keeps every process.env lookup in one place so modules stay easy to audit and test.
  */
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
 
 /** Absolute path to the static frontend directory (public/). */
 export const PUBLIC_DIR = path.resolve(__dirname, '..', '..', 'public');

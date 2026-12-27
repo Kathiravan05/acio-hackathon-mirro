@@ -39,25 +39,30 @@ export function validateObjectStyleFields(item) {
 }
 
 /**
- * Validates a batch update/delete request upfront before opening a database transaction.
+ * Validates a batch create/update/delete request upfront before opening a database transaction.
  * @param {object} body
- * @returns {{error?: string, updates?: Array<object>, deleteIds?: string[]}}
+ * @returns {{error?: string, creates?: Array<object>, updates?: Array<object>, deleteIds?: string[]}}
  */
 export function validateBatchPayload(body) {
+  const creates = Array.isArray(body?.creates) ? body.creates : [];
   const updates = Array.isArray(body?.updates) ? body.updates : [];
   const deleteIds = Array.isArray(body?.deleteIds)
     ? body.deleteIds.map((d) => String(d || '').trim()).filter(Boolean)
     : [];
 
-  if (updates.length === 0 && deleteIds.length === 0) {
-    return { error: 'Provide updates or deleteIds array.' };
+  if (creates.length === 0 && updates.length === 0 && deleteIds.length === 0) {
+    return { error: 'Provide creates, updates, or deleteIds array.' };
   }
-  if (updates.length > 500 || deleteIds.length > 500) {
+  if (creates.length > 500 || updates.length > 500 || deleteIds.length > 500) {
     return { error: 'Batch limit is 500 items per request.' };
+  }
+  for (const item of creates) {
+    const styleError = validateObjectStyleFields(item);
+    if (styleError) return { error: styleError };
   }
   for (const item of updates) {
     const styleError = validateObjectStyleFields(item);
     if (styleError) return { error: styleError };
   }
-  return { updates, deleteIds };
+  return { creates, updates, deleteIds };
 }

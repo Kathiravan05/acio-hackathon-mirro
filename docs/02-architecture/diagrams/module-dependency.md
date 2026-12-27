@@ -1,6 +1,6 @@
 # Module Dependency Diagram
 
-Detailed import and dependency graph covering `server.js`, `src/app.js`, middleware, all 10 HTTP feature modules (incl. M4 `history`), the M3 realtime CRDT/WebSocket subsystem, shared infrastructure/utilities, and the frontend `public/js/` modules.
+Detailed import and dependency graph covering `server.js`, `src/app.js`, middleware, all 12 HTTP feature modules (incl. M4 `history`, M5 `comments` and `notifications`), the M3 realtime CRDT/WebSocket subsystem (13 folders under `src/modules/`), shared infrastructure/utilities, and the frontend `public/js/` modules.
 
 > Split into focused diagrams so each graph renders at a readable scale instead of shrinking horizontally.
 
@@ -22,7 +22,7 @@ flowchart TB
     HealthR["health"] ~~~ AuthR["authentication"] ~~~ WsR["workspaces"]
     TplR["templates"] ~~~ BoardR["boards"] ~~~ ObjR["objects"]
     ShareR["sharing"] ~~~ LogR["logs"] ~~~ HistR["history (M4)"]
-    EvalR["eval (env-gated)"]
+    CmtR["comments (M5)"] ~~~ NotifR["notifications (M5)"] ~~~ EvalR["eval (env-gated)"]
   end
 
   subgraph Realtime["M3 Realtime Subsystem (src/modules/realtime/)"]
@@ -51,6 +51,10 @@ flowchart TB
   ObjS["object.service"] --> BoardM
   ObjS -->|"applyRestMutation"| RtRooms
   ShareS["share.service"] -->|"notifyAccessChange"| RtRooms
+  ShareS -->|"invite/role alert"| NotifS["notification.service (M5)"]
+  CmtS["comment.service (M5)"] -->|"flush &amp; broadcast"| RtRooms
+  CmtS -->|"mention/reply alert"| NotifS
+  NotifS -->|"notifyUser"| RtGw["realtime.gateway"]
 ```
 
 ## 1B-2. M4 History ↔ Realtime Dependencies
@@ -69,7 +73,7 @@ flowchart TB
 ## 1C. Shared Infrastructure & Utilities
 
 ```mermaid
-flowchart LR
+flowchart TB
   Constants["constants/board.constants.js"]
   Env["config/env.js"]
   Pool["database/pool.js"]
@@ -113,9 +117,11 @@ flowchart LR
 | `templates/` | `routes`, `controller`, `model` | `auth.middleware`, `async-handler`, `pool` | — |
 | `boards/` | `routes`, `controller`, `service`, `model` | `auth.middleware`, `async-handler`, `pool`, `constants`, `crypto`, `validation`, `format`, `logger` | `workspace.service.js`, `workspace.model.js`, `template.model.js`, `realtime.rooms.js` |
 | `objects/` | `routes`, `controller`, `service`, `validation`, `model` | `auth.middleware`, `async-handler`, `pool`, `constants`, `crypto`, `validation`, `format`, `logger` | `board.model.js`, `realtime.rooms.js` |
-| `sharing/` | `routes`, `controller`, `service`, `model` | `auth.middleware`, `async-handler`, `pool`, `constants`, `crypto`, `logger` | `realtime.rooms.js` |
+| `sharing/` | `routes`, `controller`, `service`, `model` | `auth.middleware`, `async-handler`, `pool`, `constants`, `crypto`, `logger` | `realtime.rooms.js`, `notification.service.js`, `realtime.gateway.js` |
 | `logs/` | `routes`, `controller`, `model` | `auth.middleware`, `async-handler`, `pool` | — |
 | `history/` | `routes`, `controller`, `service`, `model` | `auth.middleware`, `async-handler`, `pool`, `crypto`, `validation`, `logger` | `realtime.rooms.js`, `realtime.sync.js` |
+| `comments/` | `routes`, `controller`, `service`, `validation`, `model` | `auth.middleware`, `async-handler`, `pool`, `crypto`, `logger` | `realtime.rooms.js`, `notification.service.js`, `realtime.gateway.js` |
+| `notifications/` | `routes`, `controller`, `service`, `model` | `auth.middleware`, `async-handler`, `pool`, `crypto` | `realtime.gateway.js` |
 | `eval/` | `routes`, `controller`, `service` | `async-handler`, `pool`, `env`, `crypto` | — |
 | `realtime/` | `gateway`, `auth`, `presence`, `rooms`, `sync` | `pool`, `constants`, `crypto`, `validation`, `format`, `logger` | `object.model.js`, `history.model.js` |
 
@@ -137,6 +143,8 @@ flowchart TB
     Confirm["components/confirm.js"]
     LogsUI["components/logs.js"]
     HistUI["components/history.js (M4)"]
+    CmtUI["components/comments.js (M5)"]
+    NotifUI["components/notifications.js (M5)"]
     ShareUI["components/share.js"]
     Yjs["vendor/yjs.min.js"]
   end
@@ -163,11 +171,14 @@ flowchart TB
   DashJS --> Api
   DashJS --> Confirm
   DashJS --> LogsUI
+  DashJS --> NotifUI
 
   BoardPage --> Init
   BoardPage --> ShareUI
   BoardPage --> LogsUI
   BoardPage --> HistUI
+  BoardPage --> CmtUI
+  BoardPage --> NotifUI
   BoardPage --> Confirm
 
   Init --> ApiSync

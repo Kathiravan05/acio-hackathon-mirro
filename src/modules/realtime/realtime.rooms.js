@@ -181,6 +181,7 @@ export function createRoomManager({
   const rooms = new Map();
   let defaultBroadcast = null;
   let defaultAccessChange = null;
+  let defaultUserNotify = null;
 
   function setBroadcastHandler(fn) {
     defaultBroadcast = typeof fn === 'function' ? fn : null;
@@ -190,9 +191,23 @@ export function createRoomManager({
     defaultAccessChange = typeof fn === 'function' ? fn : null;
   }
 
+  function setUserNotifyHandler(fn) {
+    defaultUserNotify = typeof fn === 'function' ? fn : null;
+  }
+
   function notifyAccessChange(boardId, userId, nextRole) {
     if (!defaultAccessChange || !boardId || !userId) return 0;
     return defaultAccessChange(boardId, userId, nextRole);
+  }
+
+  function broadcastBoardEvent(boardId, payload) {
+    if (!defaultBroadcast || !boardId || !payload) return 0;
+    return defaultBroadcast(boardId, payload);
+  }
+
+  function notifyUser(userId, payload) {
+    if (!defaultUserNotify || !userId || !payload) return 0;
+    return defaultUserNotify(userId, payload);
   }
 
   function scheduleFlush(room) {
@@ -266,6 +281,7 @@ export function createRoomManager({
     const metaMap = room.ydoc.getMap('meta');
 
     objectsMap.observeDeep((events, tr) => {
+      room.cachedSyncState = null;
       const src = tr?.origin?.source;
       if (src !== 'ws') return;
       const userId = tr?.origin?.userId || null;
@@ -329,6 +345,7 @@ export function createRoomManager({
     });
 
     metaMap.observe((ev, tr) => {
+      room.cachedSyncState = null;
       const src = tr?.origin?.source;
       if (src === 'db-seed' || src === 'rest-sync' || src === 'server-guard') return;
 
@@ -379,6 +396,7 @@ export function createRoomManager({
         dirty: { upserts: new Set(), deletes: new Set(), metaKeys: new Set() },
         pendingLogs: [],
         flushTimer: null,
+        flushPromise: null,
         evictTimer: null,
         loadingPromise: null,
         lastOwnerName: '',
@@ -388,6 +406,7 @@ export function createRoomManager({
         updatesSinceCompact: 0,
         bytesSinceCompact: 0,
         compacting: false,
+        cachedSyncState: null,
         onBroadcast: null,
       };
       attachDocObservers(room);
@@ -396,6 +415,9 @@ export function createRoomManager({
         .then((seeded) => {
           room.lastOwnerName = seeded.name;
           room.seqNum = Number(seeded.seqNum || 0);
+          if (seeded.encodedState) {
+            room.cachedSyncState = Buffer.from(seeded.encodedState).toString('base64');
+          }
         })
         .catch((err) => {
           rooms.delete(boardId);
@@ -440,9 +462,7 @@ export function createRoomManager({
     }
   }
 
-  async function flushRoom(boardId) {
-    const room = rooms.get(boardId);
-    if (!room) return { upserted: 0, deleted: 0, metaUpdated: 0 };
+  async function runSingleFlushPass(boardId, room) {
     const logsToProcess = room.pendingLogs;
     room.pendingLogs = [];
     const updatesToPersist = room.pendingUpdates;
@@ -503,10 +523,60 @@ export function createRoomManager({
     }
   }
 
+  function hasPendingRoomWork(room) {
+    return room.dirty.upserts.size > 0
+      || room.dirty.deletes.size > 0
+      || room.dirty.metaKeys.size > 0
+      || room.pendingLogs.length > 0
+      || room.pendingUpdates.length > 0;
+  }
+
+  async function flushRoom(boardId) {
+    const room = rooms.get(boardId);
+    if (!room) return { upserted: 0, deleted: 0, metaUpdated: 0 };
+
+    if (room.flushPromise) {
+      await room.flushPromise.catch(() => null);
+      const currentRoom = rooms.get(boardId);
+      if (!currentRoom || !hasPendingRoomWork(currentRoom)) {
+        return { upserted: 0, deleted: 0, metaUpdated: 0 };
+      }
+      return flushRoom(boardId);
+    }
+
+    if (room.flushTimer) {
+      clearTimeout(room.flushTimer);
+      room.flushTimer = null;
+    }
+
+    const run = (async () => {
+      const totals = { upserted: 0, deleted: 0, metaUpdated: 0 };
+      do {
+        const res = await runSingleFlushPass(boardId, room);
+        totals.upserted += Number(res?.upserted || 0);
+        totals.deleted += Number(res?.deleted || 0);
+        totals.metaUpdated += Number(res?.metaUpdated || 0);
+      } while (hasPendingRoomWork(room));
+      return totals;
+    })();
+
+    room.flushPromise = run;
+    try {
+      return await run;
+    } finally {
+      if (room.flushPromise === run) {
+        room.flushPromise = null;
+      }
+    }
+  }
+
   function getEncodedSyncState(boardId) {
     const room = rooms.get(boardId);
     if (!room) return null;
-    return Buffer.from(Y.encodeStateAsUpdate(room.ydoc)).toString('base64');
+    if (!room.cachedSyncState) {
+      room.cachedSyncState = Buffer.from(Y.encodeStateAsUpdate(room.ydoc)).toString('base64');
+    }
+    return room.cachedSyncState;
   }
 
   /**
@@ -824,9 +894,12 @@ export function createRoomManager({
     markRoomCompacted,
     replaceRoomState,
     broadcastSyncDelta,
+    broadcastBoardEvent,
     setBroadcastHandler,
     setAccessChangeHandler,
+    setUserNotifyHandler,
     notifyAccessChange,
+    notifyUser,
     getRoomStats,
     getRoomObjectsSnapshot,
     shutdown,

@@ -2,27 +2,68 @@
  * MySQL persistence helpers for M4 CRDT snapshots, incremental updates, and version history.
  * @module modules/history/history.model
  */
+import zlib from 'node:zlib';
 import { pool } from '../../database/pool.js';
+
+/**
+ * Gzip-compresses a binary Yjs state blob for smaller MySQL storage & faster WAN transfer.
+ * Leaves already-gzipped buffers untouched.
+ * @param {Buffer|Uint8Array} blob
+ * @returns {Buffer}
+ */
+export function encodeSnapshotBlob(blob) {
+  const buf = Buffer.from(blob);
+  if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    return buf;
+  }
+  return zlib.gzipSync(buf, { level: 6 });
+}
+
+/**
+ * Decodes a stored snapshot/version blob, transparently handling gzipped and legacy uncompressed blobs.
+ * @param {Buffer|Uint8Array|null} blob
+ * @returns {Buffer|null}
+ */
+export function decodeSnapshotBlob(blob) {
+  if (!blob) return null;
+  const buf = Buffer.from(blob);
+  if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    return zlib.gunzipSync(buf);
+  }
+  return buf;
+}
 
 /**
  * Fetches the latest compacted Yjs snapshot for a board, if any.
  * @param {string} boardId
- * @returns {Promise<{boardId: string, seqNum: number, stateBlob: Buffer, objectCount: number, byteSize: number, updatedAt: number}|null>}
+ * @param {{ includeBlob?: boolean }} [options]
+ * @returns {Promise<{boardId: string, seqNum: number, stateBlob: Buffer|null, objectCount: number, byteSize: number, updatedAt: number}|null>}
  */
-export async function getLatestSnapshot(boardId) {
-  const [rows] = await pool.query(
-    `SELECT board_id AS boardId, seq_num AS seqNum, state_blob AS stateBlob,
-            object_count AS objectCount, byte_size AS byteSize, updated_at AS updatedAt
-     FROM board_snapshots
-     WHERE board_id = ?`,
-    [boardId],
-  );
+export async function getLatestSnapshot(boardId, { includeBlob = true } = {}) {
+  const sql = includeBlob
+    ? `SELECT board_id AS boardId, seq_num AS seqNum, state_blob AS stateBlob,
+              object_count AS objectCount, byte_size AS byteSize, updated_at AS updatedAt
+       FROM board_snapshots
+       WHERE board_id = ?`
+    : `SELECT board_id AS boardId, seq_num AS seqNum,
+              object_count AS objectCount, byte_size AS byteSize, updated_at AS updatedAt
+       FROM board_snapshots
+       WHERE board_id = ?`;
+  const [rows] = await pool.query(sql, [boardId]);
   if (!rows || rows.length === 0) return null;
   const row = rows[0];
+  let stateBlob = null;
+  if (includeBlob && row.stateBlob) {
+    try {
+      stateBlob = decodeSnapshotBlob(row.stateBlob);
+    } catch {
+      stateBlob = Buffer.from(row.stateBlob);
+    }
+  }
   return {
     boardId: row.boardId,
     seqNum: Number(row.seqNum || 0),
-    stateBlob: row.stateBlob ? Buffer.from(row.stateBlob) : null,
+    stateBlob,
     objectCount: Number(row.objectCount || 0),
     byteSize: Number(row.byteSize || 0),
     updatedAt: Number(row.updatedAt || 0),
@@ -94,7 +135,7 @@ export async function appendBoardUpdate(boardId, seqNum, updateBlob, createdAt =
  * @param {{boardId: string, seqNum: number, stateBlob: Buffer|Uint8Array, objectCount: number, updatedAt?: number}} params
  */
 export async function compactBoardSnapshot({ boardId, seqNum, stateBlob, objectCount, updatedAt = Date.now() }) {
-  const buf = Buffer.from(stateBlob);
+  const buf = encodeSnapshotBlob(stateBlob);
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -177,12 +218,20 @@ export async function findBoardVersionById(boardId, versionId) {
   );
   if (!rows || rows.length === 0) return null;
   const r = rows[0];
+  let stateBlob = null;
+  if (r.stateBlob) {
+    try {
+      stateBlob = decodeSnapshotBlob(r.stateBlob);
+    } catch {
+      stateBlob = Buffer.from(r.stateBlob);
+    }
+  }
   return {
     id: r.id,
     boardId: r.boardId,
     label: r.label,
     source: r.source,
-    stateBlob: r.stateBlob ? Buffer.from(r.stateBlob) : null,
+    stateBlob,
     objectCount: Number(r.objectCount || 0),
     byteSize: Number(r.byteSize || 0),
     createdBy: r.createdBy || null,
@@ -204,7 +253,7 @@ export async function insertBoardVersion({
   createdBy = null,
   createdAt = Date.now(),
 }) {
-  const buf = Buffer.from(stateBlob);
+  const buf = encodeSnapshotBlob(stateBlob);
   await pool.query(
     `INSERT INTO board_versions (id, board_id, label, source, state_blob, object_count, byte_size, created_by, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

@@ -164,6 +164,16 @@ function startRealtimeBoard(board) {
         handleBoardAccessChange(msg);
       }
     },
+    onCommentEvent: (msg) => {
+      if (typeof handleBoardCommentEvent === 'function') {
+        handleBoardCommentEvent(msg);
+      }
+    },
+    onNotification: (msg) => {
+      if (typeof handleBoardNotificationEvent === 'function') {
+        handleBoardNotificationEvent(msg);
+      }
+    },
     onError: (msg) => {
       showToast(msg);
     },

@@ -1,6 +1,6 @@
 # Mirro — UML Diagrams & Feature Workflows
 
-Every diagram below has its own dedicated page (**1 topic, 1 diagram per page**) so GitHub renders each view reliably without overloading multiple iframes on a single Markdown file.
+Every topic below has its own dedicated page with compact, focused diagrams (each split into 1–3 narrow views, 3–5 participants max) so GitHub renders every flow clearly at full readable width.
 
 | # | Category | Diagram Title | Page |
 | --- | --- | --- | --- |
@@ -18,6 +18,8 @@ Every diagram below has its own dedicated page (**1 topic, 1 diagram per page**)
 | 3.9 | Sequence | M3: Reconnect & Offline Edits Merge | [View Diagram](./diagrams/m3-offline-reconnect-merge-sequence.md) |
 | 3.10 | Sequence | M4: Snapshot Hydration & Incremental Compaction | [View Diagram](./diagrams/m4-snapshot-compaction-sequence.md) |
 | 3.11 | Sequence | M4: Version History Save & Reversible Restore | [View Diagram](./diagrams/m4-version-history-restore-sequence.md) |
+| 3.12 | Sequence | M5: Threaded Comments & `@mentions` Live Sync | [View Diagram](./diagrams/m5-comments-mentions-sequence.md) |
+| 3.13 | Sequence | M5: In-App Notifications & Board Invite Alerts | [View Diagram](./diagrams/m5-notifications-invites-sequence.md) |
 | 4 | Class / Module | Module & Class Responsibility Diagram | [View Diagram](./diagrams/module-class-responsibility.md) |
 | 5 | Component | Frontend Canvas Module Interaction | [View Diagram](./diagrams/frontend-canvas-interaction.md) |
 | 6.1 | State | Board Access & Session Lifecycle | [View Diagram](./diagrams/board-access-session-state.md) |
@@ -25,3 +27,4 @@ Every diagram below has its own dedicated page (**1 topic, 1 diagram per page**)
 | 7.1 | Journey | Workspace & Template Board Creation Journey | [View Diagram](./diagrams/workspace-template-journey.md) |
 | 7.2 | Backend Flow | API Request & Centralized Error Flow | [View Diagram](./diagrams/api-request-error-flow.md) |
 | 7.3 | Flow | M4: Snapshot Hydration, Compaction & Scale Flow | [View Diagram](./diagrams/m4-persistence-flow.md) |
+| 7.4 | Flow | M5: Comments, `@mentions` & Role Access Flow | [View Diagram](./diagrams/m5-comments-flow.md) |

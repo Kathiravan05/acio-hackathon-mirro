@@ -41,15 +41,7 @@ export function extractSocketToken(req, parsedUrl) {
   return fromQuery || null;
 }
 
-/**
- * Authenticates a WebSocket upgrade request and checks per-board membership in MySQL.
- *
- * @param {import('http').IncomingMessage} req
- * @param {URL} parsedUrl
- * @param {string} boardId
- * @returns {Promise<{ok: true, user: object, boardId: string, role: string} | {ok: false, status: number, error: string}>}
- */
-export async function authenticateBoardSocket(req, parsedUrl, boardId) {
+async function authenticateSession(req, parsedUrl) {
   const token = extractSocketToken(req, parsedUrl);
   if (!token) {
     return { ok: false, status: 401, error: 'Authentication required' };
@@ -68,11 +60,57 @@ export async function authenticateBoardSocket(req, parsedUrl, boardId) {
     return { ok: false, status: 401, error: 'Invalid or expired session' };
   }
 
-  const [memberRows] = await pool.execute(
-    'SELECT role FROM board_members WHERE board_id = ? AND user_id = ?',
-    [boardId, sessionRow.id],
+  return {
+    ok: true,
+    user: {
+      id: sessionRow.id,
+      name: sessionRow.name,
+      email: sessionRow.email,
+      color: sessionRow.color,
+    },
+  };
+}
+
+/**
+ * Authenticates a user-scoped WebSocket upgrade request (`/ws/notifications`) without board checks.
+ *
+ * @param {import('http').IncomingMessage} req
+ * @param {URL} parsedUrl
+ * @returns {Promise<{ok: true, user: object} | {ok: false, status: number, error: string}>}
+ */
+export async function authenticateUserSocket(req, parsedUrl) {
+  return authenticateSession(req, parsedUrl);
+}
+
+/**
+ * Authenticates a WebSocket upgrade request and checks per-board membership in MySQL.
+ *
+ * @param {import('http').IncomingMessage} req
+ * @param {URL} parsedUrl
+ * @param {string} boardId
+ * @returns {Promise<{ok: true, user: object, boardId: string, role: string} | {ok: false, status: number, error: string}>}
+ */
+export async function authenticateBoardSocket(req, parsedUrl, boardId) {
+  const token = extractSocketToken(req, parsedUrl);
+  if (!token) {
+    return { ok: false, status: 401, error: 'Authentication required' };
+  }
+
+  const tokenHash = hashToken(token);
+  const [rows] = await pool.execute(
+    `SELECT u.id, u.name, u.email, u.color, s.expires_at, bm.role AS board_role
+     FROM sessions s
+     INNER JOIN users u ON u.id = s.user_id
+     LEFT JOIN board_members bm ON bm.board_id = ? AND bm.user_id = u.id
+     WHERE s.token_hash = ?`,
+    [boardId, tokenHash],
   );
-  const role = memberRows[0]?.role;
+  const row = rows[0];
+  if (!row || Number(row.expires_at) < Date.now()) {
+    return { ok: false, status: 401, error: 'Invalid or expired session' };
+  }
+
+  const role = row.board_role;
   if (!role || !hasBoardRole(role, 'viewer')) {
     return { ok: false, status: 403, error: 'No access to this board' };
   }
@@ -82,10 +120,10 @@ export async function authenticateBoardSocket(req, parsedUrl, boardId) {
     boardId,
     role,
     user: {
-      id: sessionRow.id,
-      name: sessionRow.name,
-      email: sessionRow.email,
-      color: sessionRow.color,
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      color: row.color,
     },
   };
 }

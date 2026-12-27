@@ -5,40 +5,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mirro Automated Test Report</title>
   <style>
-    :root { --bg:#f8fafc; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#e2e8f0; --pass-bg:#dcfce7; --pass:#166534; --fail-bg:#fee2e2; --fail:#991b1b; --skip-bg:#fef3c7; --skip:#92400e; }
+    :root { --bg:#f8fafc; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#e2e8f0; --pass-bg:#dcfce7; --pass:#166534; --fail-bg:#fee2e2; --fail:#991b1b; --skip-bg:#fef3c7; --skip:#92400e; --blocked-bg:#ffedd5; --blocked:#9a3412; }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-    .wrap { max-width: 1060px; margin: 0 auto; padding: 28px 20px 48px; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
     header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
     h1 { margin: 0; font-size: 1.65rem; }
     .meta { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
-    .badge { padding: 8px 14px; border-radius: 999px; font-weight: 700; font-size: 0.85rem; }
+    .badge { padding: 8px 14px; border-radius: 6px; font-weight: 700; font-size: 0.84rem; }
     .badge-pass { background: var(--pass-bg); color: var(--pass); }
     .badge-fail { background: var(--fail-bg); color: var(--fail); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 24px; }
-    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-    .stat .label { font-size: 0.82rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .stat .val { font-size: 1.75rem; font-weight: 700; margin-top: 4px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 22px; overflow: hidden; }
+    .badge-blocked { background: var(--blocked-bg); color: var(--blocked); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .stat .label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat .val { font-size: 1.65rem; font-weight: 700; margin-top: 4px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 22px; overflow: hidden; }
     .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); background: #f1f5f9; }
-    .card-head h2 { margin: 0; font-size: 1.1rem; }
-    .subtitle { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
-    .set-counts { display: flex; gap: 10px; font-weight: 600; font-size: 0.88rem; }
+    .card-head h2 { margin: 0; font-size: 1.08rem; }
+    .subtitle { margin: 2px 0 0; color: var(--muted); font-size: 0.88rem; }
+    .set-counts { display: flex; gap: 10px; font-weight: 600; font-size: 0.86rem; }
     .c-fail { color: var(--fail); }
+    .c-blocked { color: var(--blocked); }
     .c-skip { color: var(--skip); }
-    table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
-    th, td { text-align: left; padding: 10px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
-    th { font-size: 0.8rem; text-transform: uppercase; color: var(--muted); background: #fafafa; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.91rem; }
+    th, td { text-align: left; padding: 9px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 0.78rem; text-transform: uppercase; color: var(--muted); background: #fafafa; }
     tr:last-child td { border-bottom: none; }
-    .num { width: 48px; color: var(--muted); }
-    .code { width: 128px; font-family: ui-monospace, monospace; font-size: 0.84rem; color: var(--muted); }
-    .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 600; font-size: 0.8rem; }
+    .num { width: 46px; color: var(--muted); }
+    .code { width: 138px; font-family: ui-monospace, monospace; font-size: 0.82rem; color: var(--muted); }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.76rem; }
     .pill-pass { background: var(--pass-bg); color: var(--pass); }
     .pill-fail { background: var(--fail-bg); color: var(--fail); }
+    .pill-blocked { background: var(--blocked-bg); color: var(--blocked); }
     .pill-skip { background: var(--skip-bg); color: var(--skip); }
-    .err-note { margin-top: 4px; color: var(--fail); font-size: 0.85rem; }
-    .skip-note { margin-top: 4px; color: var(--skip); font-size: 0.84rem; }
-    code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.86rem; }
+    .err-note { margin-top: 4px; color: var(--fail); font-size: 0.83rem; }
+    .skip-note { margin-top: 4px; color: var(--blocked); font-size: 0.82rem; }
+    code { background: #f1f5f9; padding: 2px 5px; border-radius: 4px; font-size: 0.84rem; }
   </style>
 </head>
 <body>
@@ -46,186 +49,184 @@
     <header>
       <div>
         <h1>Mirro — Automated Quality Report</h1>
-        <div class="meta">Generated: Dec 26, 2026, 4:48:53 PM</div>
+        <div class="meta">Generated: Dec 27, 2026, 10:09:46 AM</div>
       </div>
-      <div class="badge badge-pass">ALL EXECUTED CHECKS PASSED</div>
+      <div class="badge badge-fail">2 CHECK(S) FAILED</div>
     </header>
 
     <div class="grid">
-      <div class="stat"><div class="label">Total Checks</div><div class="val">147</div></div>
-      <div class="stat"><div class="label">Passed</div><div class="val" style="color:var(--pass)">147</div></div>
-      <div class="stat"><div class="label">Failed</div><div class="val" style="color:var(--text)">0</div></div>
+      <div class="stat"><div class="label">Total Checks</div><div class="val">181</div></div>
+      <div class="stat"><div class="label">Passed</div><div class="val" style="color:var(--pass)">179</div></div>
+      <div class="stat"><div class="label">Failed</div><div class="val" style="color:var(--fail)">2</div></div>
+      <div class="stat"><div class="label">Blocked (DB/Env)</div><div class="val" style="color:var(--text)">0</div></div>
       <div class="stat"><div class="label">Skipped</div><div class="val" style="color:var(--text)">0</div></div>
-      <div class="stat"><div class="label">Core Code Coverage</div><div class="val">100.0%</div></div>
+      <div class="stat"><div class="label">Full Backend Lines</div><div class="val">91.6%</div></div>
+      <div class="stat"><div class="label">Core 9-File Subset</div><div class="val">98.9%</div></div>
     </div>
 
     
         <section class="card">
           <div class="card-head">
             <div>
-              <h2>Set 1 — Core Whiteboard &amp; Helper Checks (21 Checks)</h2>
-              <p class="subtitle">Verifies core roles, 7 shape types, 5 fonts, password encryption, bounds, mirrors, and hidden layers.</p>
+              <h2>Set 1 — Core Whiteboard &amp; Helper Checks (21 Real-MySQL Checks)</h2>
+              <p class="subtitle">Executed directly against real MySQL database &quot;mirro_test&quot;.</p>
             </div>
             <div class="set-counts">
               <span>21 Passed</span>
+              
               
               
             </div>
           </div>
           <table>
             <thead>
-              <tr>
-                <th>#</th>
-                <th>ID</th>
-                <th>Result</th>
-                <th>What Was Checked (Plain English)</th>
-              </tr>
+              <tr><th>#</th><th>ID</th><th>Result</th><th>What Was Checked</th></tr>
             </thead>
             <tbody>
             <tr>
               <td class="num">1</td>
               <td class="code">Check 01</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Board roles follow owner &gt; editor &gt; commenter &gt; viewer permissions</td>
             </tr>
           
             <tr>
               <td class="num">2</td>
               <td class="code">Check 02</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Invite links can grant viewer/commenter/editor access, never board owner</td>
             </tr>
           
             <tr>
               <td class="num">3</td>
               <td class="code">Check 03</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Only the 7 supported whiteboard item types are allowed (unsafe types blocked)</td>
             </tr>
           
             <tr>
               <td class="num">4</td>
               <td class="code">Check 04</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Only the 5 supported font styles are allowed</td>
             </tr>
           
             <tr>
               <td class="num">5</td>
               <td class="code">Check 05</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Every new board and item gets its own unique ID</td>
             </tr>
           
             <tr>
               <td class="num">6</td>
               <td class="code">Check 06</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Login session tokens are unique and securely hashed before saving</td>
             </tr>
           
             <tr>
               <td class="num">7</td>
               <td class="code">Check 07</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>User passwords are encrypted safely and wrong passwords are rejected</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>User passwords are hashed safely in MySQL and wrong passwords are rejected</td>
             </tr>
           
             <tr>
               <td class="num">8</td>
               <td class="code">Check 08</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Login authorization header extracts the session token safely</td>
             </tr>
           
             <tr>
               <td class="num">9</td>
               <td class="code">Check 09</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Saved board templates load cleanly from both string and JSON formats</td>
             </tr>
           
             <tr>
               <td class="num">10</td>
               <td class="code">Check 10</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Canvas positions support negative coordinates and stay within safe bounds</td>
             </tr>
           
             <tr>
               <td class="num">11</td>
               <td class="code">Check 11</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>New blank boards receive a readable &quot;Untitled - date/time&quot; default title</td>
             </tr>
           
             <tr>
               <td class="num">12</td>
               <td class="code">Check 12</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Long note text is trimmed cleanly for activity log previews</td>
             </tr>
           
             <tr>
               <td class="num">13</td>
               <td class="code">Check 13</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>All 7 whiteboard shape types have complete default sizes and styles</td>
             </tr>
           
             <tr>
               <td class="num">14</td>
               <td class="code">Check 14</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Shape sizes stay within safe limits while arrows can point in any direction</td>
             </tr>
           
             <tr>
               <td class="num">15</td>
               <td class="code">Check 15</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Rotation angles, font names, font sizes, and color codes reject invalid values</td>
             </tr>
           
             <tr>
               <td class="num">16</td>
               <td class="code">Check 16</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Bounding boxes calculate accurately for normal, rotated, and arrow items</td>
             </tr>
           
             <tr>
               <td class="num">17</td>
               <td class="code">Check 17</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Font size +/- buttons, text highlights, and boolean flags update cleanly</td>
             </tr>
           
             <tr>
               <td class="num">18</td>
               <td class="code">Check 18</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Layer order buttons move items forward, to front, backward, and to back</td>
             </tr>
           
             <tr>
               <td class="num">19</td>
               <td class="code">Check 19</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Flipping (mirroring) horizontally or vertically works for shapes, arrows, and frames with items inside</td>
             </tr>
           
             <tr>
               <td class="num">20</td>
               <td class="code">Check 20</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Hidden-layer detector finds items buried completely under larger shapes</td>
             </tr>
           
             <tr>
               <td class="num">21</td>
               <td class="code">Check 21</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Horizontal and vertical text alignment settings reject invalid values</td>
             </tr>
           </tbody>
@@ -235,786 +236,505 @@
         <section class="card">
           <div class="card-head">
             <div>
-              <h2>Set 2 — Accounts, Input Safety, Geometry, Realtime CRDT &amp; Presence Checks (109 Checks)</h2>
-              <p class="subtitle">Verifies login security, permission middleware, input sanitization, layer ordering, Yjs CRDT sync, browser Undo/Redo, and live presence avatars/cursors.</p>
+              <h2>Set 2 — Auth, Validation, Logic, Canvas, Client &amp; Realtime Checks (69 Real-MySQL Checks)</h2>
+              <p class="subtitle">Executed directly against real MySQL database &quot;mirro_test&quot;.</p>
             </div>
             <div class="set-counts">
-              <span>109 Passed</span>
+              <span>68 Passed</span>
+              <span class="c-fail">1 Failed</span>
               
               
             </div>
           </div>
           <table>
             <thead>
-              <tr>
-                <th>#</th>
-                <th>ID</th>
-                <th>Result</th>
-                <th>What Was Checked (Plain English)</th>
-              </tr>
+              <tr><th>#</th><th>ID</th><th>Result</th><th>What Was Checked</th></tr>
             </thead>
             <tbody>
             <tr>
               <td class="num">1</td>
               <td class="code">TC_AUTH_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>User passwords are encrypted with a unique salt and verified accurately</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>User passwords are hashed with a unique salt in MySQL and verified on login</td>
             </tr>
           
             <tr>
               <td class="num">2</td>
               <td class="code">TC_AUTH_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Wrong, empty, or corrupted passwords are always rejected</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Wrong, empty, or corrupted DB password hashes are always rejected on login</td>
             </tr>
           
             <tr>
               <td class="num">3</td>
               <td class="code">TC_AUTH_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Every login session generates a unique token and secure hash</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Every login session persists a unique SHA-256 token hash in MySQL sessions</td>
             </tr>
           
             <tr>
               <td class="num">4</td>
               <td class="code">TC_AUTH_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Session token extraction accepts valid headers and rejects invalid formats</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Authorization header extraction enforces valid Bearer format against live sessions</td>
             </tr>
           
             <tr>
               <td class="num">5</td>
               <td class="code">TC_AUTH_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Board role hierarchy (Owner &gt; Editor &gt; Commenter &gt; Viewer) blocks unauthorized roles</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Board role hierarchy (Owner &gt; Editor &gt; Commenter &gt; Viewer) is enforced from MySQL</td>
             </tr>
           
             <tr>
               <td class="num">6</td>
               <td class="code">TC_AUTH_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Share links cannot accidentally give someone Owner access</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Share links cannot grant Owner access and MySQL ENUM blocks owner link rows</td>
             </tr>
           
             <tr>
               <td class="num">7</td>
               <td class="code">TC_AUTH_007</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Protected actions block signed-out requests (401 Unauthorized)</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Protected actions block signed-out requests and revoked MySQL sessions (401 Unauthorized)</td>
             </tr>
           
             <tr>
               <td class="num">8</td>
-              <td class="code">TC_AUTH_008</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Unknown or expired login sessions are blocked automatically</td>
+              <td class="code">TC_BL_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>New boards and objects generate unique prefixed IDs saved in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">9</td>
-              <td class="code">TC_AUTH_009</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Valid login sessions recognize the user and allow access</td>
+              <td class="code">TC_BL_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Blank boards receive and persist a readable &quot;Untitled - date/time&quot; name in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">10</td>
-              <td class="code">TC_AUTH_010</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Authentication handles database connection outages safely without crashing</td>
+              <td class="code">TC_BL_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Long note text is shortened cleanly in real MySQL activity_logs</td>
             </tr>
           
             <tr>
               <td class="num">11</td>
-              <td class="code">TC_AUTH_011</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Non-members are blocked from opening private boards (403 Forbidden)</td>
+              <td class="code">TC_BL_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Bounding boxes calculate accurately on real MySQL-loaded boxes, arrows, and rotated shapes</td>
             </tr>
           
             <tr>
               <td class="num">12</td>
-              <td class="code">TC_AUTH_012</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Viewers and commenters are blocked from editing board items</td>
+              <td class="code">TC_BL_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Layer tiers classify frame/shape/connector accurately from MySQL board_objects</td>
             </tr>
           
             <tr>
               <td class="num">13</td>
-              <td class="code">TC_AUTH_013</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Board owners can perform all editing actions</td>
+              <td class="code">TC_BL_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Empty or invalid layer reorder commands leave MySQL z_index rows unchanged</td>
             </tr>
           
             <tr>
               <td class="num">14</td>
-              <td class="code">TC_AUTH_014</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Permission checks handle database outages safely without crashing</td>
+              <td class="code">TC_BL_007</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Front, Forward, Backward, and Back layer reorders persist accurately to MySQL</td>
             </tr>
           
             <tr>
               <td class="num">15</td>
-              <td class="code">TC_AUTH_015</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Edge guards handle unknown role comparisons, key length mismatch, and missing boardId param</td>
+              <td class="code">TC_BL_008</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Flipping a connector arrow persists reversed signed dimensions in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">16</td>
-              <td class="code">TC_BL_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>New boards and items always generate unique IDs</td>
+              <td class="code">TC_BL_009</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Flipping a frame mirrors frame + children + arrows together and persists to MySQL</td>
             </tr>
           
             <tr>
               <td class="num">17</td>
-              <td class="code">TC_BL_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Blank boards get a readable &quot;Untitled - date/time&quot; name by default</td>
+              <td class="code">TC_BL_010</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Flipping rotated frames persists updated rotation in MySQL and rejects invalid axis</td>
             </tr>
           
             <tr>
               <td class="num">18</td>
-              <td class="code">TC_BL_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Long note text is shortened cleanly for activity history logs</td>
+              <td class="code">TC_BL_011</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Layer stack order sorts real MySQL objects connectors -&gt; shapes -&gt; frames</td>
             </tr>
           
             <tr>
               <td class="num">19</td>
-              <td class="code">TC_BL_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Bounding boxes calculate accurately for boxes, arrows, and rotated shapes</td>
+              <td class="code">TC_BL_012</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Hidden-object detector spots buried shapes loaded from MySQL</td>
             </tr>
           
             <tr>
               <td class="num">20</td>
-              <td class="code">TC_BL_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Frames stay in the background while shapes sit in the middle and arrows stay on top</td>
+              <td class="code">TC_BL_013</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Bringing a hidden item forward in MySQL clears its hidden warning on reload</td>
             </tr>
           
             <tr>
               <td class="num">21</td>
-              <td class="code">TC_BL_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Layer reordering safely does nothing when nothing is selected or command is invalid</td>
+              <td class="code">TC_BL_014</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Geometry and mirror helpers guard null inputs and persist nested frame Y-mirror in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">22</td>
-              <td class="code">TC_BL_007</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Bring to Front, Forward, Backward, and Send to Back reorder single and multi-selected items</td>
+              <td class="code">TC_CANVAS_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>geometry.js transforms and computes bounds on real MySQL-loaded rotated object</td>
             </tr>
           
             <tr>
               <td class="num">23</td>
-              <td class="code">TC_BL_008</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Flipping a connector arrow reverses its direction horizontally or vertically</td>
+              <td class="code">TC_CANVAS_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>hit-testing.js detects handles on real MySQL objects and blocks read-only viewers</td>
             </tr>
           
             <tr>
               <td class="num">24</td>
-              <td class="code">TC_BL_009</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Flipping a frame mirrors the frame and all shapes/arrows inside it together</td>
+              <td class="code">TC_CANVAS_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>hit-testing.js orders hits connector -&gt; shape -&gt; frame on real MySQL objects</td>
             </tr>
           
             <tr>
               <td class="num">25</td>
-              <td class="code">TC_BL_010</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Flipping works on rotated frames and ignores invalid directions</td>
+              <td class="code">TC_CANVAS_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>layers-stack.js computes tier-isolated zIndex updates and persists them to real MySQL</td>
             </tr>
           
             <tr>
               <td class="num">26</td>
-              <td class="code">TC_BL_011</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Layer stack list displays items in exact front-to-back visual order</td>
+              <td class="code">TC_CANVAS_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>layers-stack.js detects occluded real MySQL shapes and ignores transparent text/frames</td>
             </tr>
           
             <tr>
               <td class="num">27</td>
-              <td class="code">TC_BL_012</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Hidden-object detector spots shapes completely covered by larger items</td>
+              <td class="code">TC_CLIENT_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Undo and Redo revert and replay real MySQL object edits cleanly</td>
             </tr>
           
             <tr>
               <td class="num">28</td>
-              <td class="code">TC_BL_013</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Bringing a hidden item forward removes its hidden warning immediately</td>
+              <td class="code">TC_CLIENT_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Undo history enforces maxSteps=2 cap and clears redo stack while persisting in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">29</td>
-              <td class="code">TC_BL_014</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Geometry and mirror helpers guard null inputs, nested frames, and vertical connector children</td>
+              <td class="code">TC_CLIENT_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Failed Undo against real MySQL API keeps the step queued for retry</td>
             </tr>
           
             <tr>
               <td class="num">30</td>
-              <td class="code">TC_CANVAS_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>geometry.js clamps zoom, round-trips screen/world &amp; rotated local coords, and computes rotated bounds</td>
+              <td class="code">TC_CLIENT_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Ctrl+Z / Ctrl+Y trigger real MySQL Undo/Redo and pause inside text inputs</td>
             </tr>
           
             <tr>
               <td class="num">31</td>
-              <td class="code">TC_CANVAS_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>hit-testing.js detects resize, rotate &amp; connector endpoint handles and blocks read-only viewers</td>
+              <td class="code">TC_CLIENT_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Browser saves, reads, and clears a real MySQL session token in sessionStorage</td>
             </tr>
           
             <tr>
               <td class="num">32</td>
-              <td class="code">TC_CANVAS_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>hit-testing.js orders hits connector -&gt; shape -&gt; frame and respects ellipse/frame-title geometry</td>
+              <td class="code">TC_CLIENT_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Browser injects Bearer token to load real MySQL boards from /api/auth/me</td>
             </tr>
           
             <tr>
               <td class="num">33</td>
-              <td class="code">TC_CANVAS_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>layers-stack.js computes front/forward/backward/back zIndex updates per tier without mixing tiers</td>
+              <td class="code">TC_CLIENT_007</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Server 403 RBAC error from real MySQL board_members surfaces cleanly in api()</td>
             </tr>
           
             <tr>
               <td class="num">34</td>
-              <td class="code">TC_CANVAS_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>layers-stack.js detects objects fully hidden under opaque shapes and ignores transparent text/frames</td>
+              <td class="code">TC_CLIENT_008</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Non-JSON gateway error falls back cleanly after verifying live server + MySQL health</td>
             </tr>
           
             <tr>
               <td class="num">35</td>
-              <td class="code">TC_CLIENT_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Undo and Redo actions revert and replay canvas changes accurately</td>
+              <td class="code">TC_CLIENT_009</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Offline inline editor loads real MySQL objects, closes cleanly, and handles box switching</td>
             </tr>
           
             <tr>
               <td class="num">36</td>
-              <td class="code">TC_CLIENT_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Undo history keeps the configured step limit and clears old redo steps on new edits</td>
+              <td class="code">TC_SVC_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>errorMiddleware returns safe 500 JSON without leaking internal DB errors</td>
             </tr>
           
             <tr>
               <td class="num">37</td>
-              <td class="code">TC_CLIENT_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>If an Undo action fails (e.g. offline), the step is safely kept so the user can retry</td>
+              <td class="code">TC_WS_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>WebSocket path parser and token extractor authenticate real MySQL board socket and reject bad paths</td>
             </tr>
           
             <tr>
               <td class="num">38</td>
-              <td class="code">TC_CLIENT_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Ctrl+Z / Ctrl+Y trigger canvas Undo/Redo but pause while typing inside text boxes</td>
+              <td class="code">TC_CRDT_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>CRDT sanitizer blocks invalid script types and persists clamped connector dimensions in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">39</td>
-              <td class="code">TC_CLIENT_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Browser saves, reads, and clears the tab login token in sessionStorage</td>
+              <td class="code">TC_PRES_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Presence sanitizer clamps coords, allowlists tools, and omits emails using real MySQL board user</td>
             </tr>
           
             <tr>
               <td class="num">40</td>
-              <td class="code">TC_CLIENT_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Browser automatically sends the user login token on API requests</td>
+              <td class="code">TC_PRES_003</td>
+              <td><span class="pill pill-fail">FAIL</span></td>
+              <td>Browser presence client deduplicates live multi-tab MySQL user presence and expires stale cursors<div class="err-note">Error: Expected values to be strictly equal:
+
+0 !== 1
+</div></td>
             </tr>
           
             <tr>
               <td class="num">41</td>
-              <td class="code">TC_CLIENT_007</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Server error messages (like permission denied) are surfaced clearly to the UI</td>
+              <td class="code">TC_PRES_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Browser presence aggregates live remote editors from MySQL room and clears on viewer downgrade</td>
             </tr>
           
             <tr>
               <td class="num">42</td>
-              <td class="code">TC_CLIENT_008</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Unexpected non-JSON gateway errors fall back cleanly without crashing the browser</td>
+              <td class="code">TC_PRES_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Presence selection sanitizer caps selections at 50 real MySQL board objects</td>
             </tr>
           
             <tr>
               <td class="num">43</td>
-              <td class="code">TC_CLIENT_009</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Offline inline editor closes cleanly on Done or box switch without keeping old selection</td>
+              <td class="code">TC_M4_008</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>History drawer loads real MySQL version history via HTTP and hides Save/Restore for viewers</td>
             </tr>
           
             <tr>
               <td class="num">44</td>
-              <td class="code">TC_M4_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>seedRoomDocFromDb restores fast from compacted snapshot + newer updates and falls back safely</td>
+              <td class="code">TC_M5_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Comment @mention validation resolves strictly against real MySQL board_members</td>
             </tr>
           
             <tr>
               <td class="num">45</td>
-              <td class="code">TC_M4_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>compactBoard persists merged snapshot, prunes deltas, and resets active room counters</td>
+              <td class="code">TC_M5_008</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Comments UI loads real MySQL comments via HTTP and hides mutating controls for viewers</td>
             </tr>
           
             <tr>
               <td class="num">46</td>
-              <td class="code">TC_M4_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>createBoardVersion, getBoardVersionHistory, and pruneOldVersions enforce cap cleanly</td>
+              <td class="code">TC_M5_009</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Per-object comment drawer isolates real MySQL object threads and pending @ badge clears on reply</td>
             </tr>
           
             <tr>
               <td class="num">47</td>
-              <td class="code">TC_M4_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>restoreBoardVersion handles 404/422, creates safety backup, and broadcasts live room delta</td>
+              <td class="code">TC_CLIENT_RT_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Browser Yjs bundle loads real MySQL board state over live WebSocket sync</td>
             </tr>
           
             <tr>
               <td class="num">48</td>
-              <td class="code">TC_M4_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>2,000-object Yjs snapshot encode/decode/seed completes under 2,000ms and pan skips O(N^2) occlusion</td>
+              <td class="code">TC_CLIENT_RT_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Ctrl+Z / Undo only reverts local user edits and leaves teammate MySQL objects intact</td>
             </tr>
           
             <tr>
               <td class="num">49</td>
-              <td class="code">TC_M4_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>flushRoom automatically compacts snapshot at the 40-update threshold and resets counters</td>
+              <td class="code">TC_CLIENT_RT_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Local offline edits queue cleanly and persist to MySQL upon WebSocket reconnect</td>
             </tr>
           
             <tr>
               <td class="num">50</td>
-              <td class="code">TC_M4_007</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>M4 HTTP routes enforce 401/403 RBAC across viewer, commenter, editor, and owner roles</td>
+              <td class="code">TC_CLIENT_RT_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Batch mutations persist atomically to MySQL and revert in one undo step</td>
             </tr>
           
             <tr>
               <td class="num">51</td>
-              <td class="code">TC_M4_008</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>History drawer hides Save/Restore controls in read-only mode and renders labels via textContent</td>
+              <td class="code">TC_CLIENT_RT_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Pre-sync edits and Undo/Redo deltas persist with zero clock gap in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">52</td>
-              <td class="code">TC_M4_009</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Post-restore edits survive server restart with continuous Yjs vector clocks and pendingStructs fallback</td>
+              <td class="code">TC_CLIENT_RT_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Client halts reconnect after real MySQL member removal triggers close code 4003</td>
             </tr>
           
             <tr>
               <td class="num">53</td>
-              <td class="code">TC_CLIENT_RT_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Browser Yjs bundle loads cleanly and applies server sync and remote deltas</td>
+              <td class="code">TC_CLIENT_RT_007</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Browser offline/online events preserve and flush real MySQL edits with yjs:ack</td>
             </tr>
           
             <tr>
               <td class="num">54</td>
-              <td class="code">TC_CLIENT_RT_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Ctrl+Z / Undo only reverts local user edits and leaves remote collaborator objects untouched</td>
+              <td class="code">TC_CLIENT_RT_008</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Offline queue survives tab reload in localStorage and flushes into real MySQL</td>
             </tr>
           
             <tr>
               <td class="num">55</td>
-              <td class="code">TC_CLIENT_RT_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Local edits made offline queue cleanly and flush automatically on WebSocket reconnect</td>
+              <td class="code">TC_CLIENT_RT_009</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Offline queue tolerates corrupt storage/quota errors and isolates real MySQL boards</td>
             </tr>
           
             <tr>
               <td class="num">56</td>
-              <td class="code">TC_CLIENT_RT_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Batch mutations and style patches apply atomically and revert in one undo step</td>
+              <td class="code">TC_CLIENT_RT_010</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Concurrent offline vs online edits converge identically across A, B, and real MySQL</td>
             </tr>
           
             <tr>
               <td class="num">57</td>
-              <td class="code">TC_CLIENT_RT_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Pre-sync seed does not drop edits on server and Undo/Redo deltas sync cleanly</td>
+              <td class="code">TC_CLIENT_RT_011</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Offline pre-sync field-level rebase preserves concurrent remote edits to other fields</td>
             </tr>
           
             <tr>
               <td class="num">58</td>
-              <td class="code">TC_CLIENT_RT_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Client forwards live access updates/revocations and stops reconnecting after close code 4003</td>
+              <td class="code">TC_VAL_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Only the 7 supported whiteboard shapes persist in MySQL and unsafe types return 400</td>
             </tr>
           
             <tr>
               <td class="num">59</td>
-              <td class="code">TC_CLIENT_RT_007</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Browser offline event, pong watchdog timeout, and unacked requeue preserve edits across reconnect</td>
+              <td class="code">TC_VAL_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Only the 5 supported fonts persist in MySQL and unknown fonts are rejected with 400</td>
             </tr>
           
             <tr>
               <td class="num">60</td>
-              <td class="code">TC_CLIENT_RT_008</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Offline queue persists across tab reload in localStorage and clears after yjs:ack or 4003</td>
+              <td class="code">TC_VAL_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Every whiteboard shape type persists full default colors, sizes, and text styles in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">61</td>
-              <td class="code">TC_CLIENT_RT_009</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Offline queue tolerates corrupted storage/quota errors and isolates queues per board</td>
+              <td class="code">TC_VAL_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Canvas positions allow negative coordinates and clamp extreme values in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">62</td>
-              <td class="code">TC_CLIENT_RT_010</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Concurrent offline vs online edits to the same text key converge to one identical value</td>
+              <td class="code">TC_VAL_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Shape sizes clamp safely while connector arrows persist signed deltas in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">63</td>
-              <td class="code">TC_CRDT_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>CRDT sanitizer enforces allowed shapes, clamps dimensions, and strips unsafe colors</td>
+              <td class="code">TC_VAL_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Rotation angles wrap cleanly within 0..359 in MySQL and connectors force 0</td>
             </tr>
           
             <tr>
               <td class="num">64</td>
-              <td class="code">TC_CRDT_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Lazy room seeds Y.Doc from DB rows and evicts idle rooms cleanly after last user disconnects</td>
+              <td class="code">TC_VAL_007</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Font size controls and +/- steps clamp to 10..96px (or 0) in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">65</td>
-              <td class="code">TC_CRDT_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Concurrent field edits from two editors merge cleanly and converge to identical state</td>
+              <td class="code">TC_VAL_008</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Color settings accept hex colors in MySQL and strip harmful script or CSS text</td>
             </tr>
           
             <tr>
               <td class="num">66</td>
-              <td class="code">TC_CRDT_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Server blocks viewer/commenter writes and prevents non-owner editors from renaming the board</td>
+              <td class="code">TC_VAL_009</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Horizontal and vertical text alignment options reject unsupported values before MySQL write</td>
             </tr>
           
             <tr>
               <td class="num">67</td>
-              <td class="code">TC_CRDT_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Dirty CRDT upserts, deletes, and background edits flush transactionally to MySQL</td>
+              <td class="code">TC_VAL_010</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Bold, italic, and flip flags round-trip between MySQL TINYINT(1) and JS booleans</td>
             </tr>
           
             <tr>
               <td class="num">68</td>
-              <td class="code">TC_CRDT_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>REST mutations propagate into active Yjs rooms and broadcast deltas to connected sockets</td>
+              <td class="code">TC_VAL_011</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Layer stack zIndex rounds and clamps within -1M..1M in MySQL</td>
             </tr>
           
             <tr>
               <td class="num">69</td>
-              <td class="code">TC_CRDT_007</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Live access updates immediately enforce new role on active sockets and disconnect removed users</td>
-            </tr>
-          
-            <tr>
-              <td class="num">70</td>
-              <td class="code">TC_SHARE_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Share service updates active link roles and notifies live room on member role change, removal, and link upgrade</td>
-            </tr>
-          
-            <tr>
-              <td class="num">71</td>
-              <td class="code">TC_CRDT_008</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>realtime.sync covers fallback sanitization, meta.name DB flush, empty flush, and rollback re-queue on SQL error</td>
-            </tr>
-          
-            <tr>
-              <td class="num">72</td>
-              <td class="code">TC_CRDT_009</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>12 concurrent editors and offline/reconnect edits merge cleanly without conflicts</td>
-            </tr>
-          
-            <tr>
-              <td class="num">73</td>
-              <td class="code">TC_CRDT_010</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Realtime WebSocket creates, edits, deletes, and background updates record activity logs</td>
-            </tr>
-          
-            <tr>
-              <td class="num">74</td>
-              <td class="code">TC_CRDT_011</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Duplicate rename guard, replacement field diffing, and pre-eviction flush preserve state and logs</td>
-            </tr>
-          
-            <tr>
-              <td class="num">75</td>
-              <td class="code">TC_WS_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>WebSocket path parser and token extractor accept valid routes/tokens and reject malformed paths</td>
-            </tr>
-          
-            <tr>
-              <td class="num">76</td>
-              <td class="code">TC_WS_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>WebSocket upgrade rejects missing, unknown, or expired login tokens with HTTP 401</td>
-            </tr>
-          
-            <tr>
-              <td class="num">77</td>
-              <td class="code">TC_WS_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>WebSocket upgrade rejects signed-in users who are not members of the board with HTTP 403</td>
-            </tr>
-          
-            <tr>
-              <td class="num">78</td>
-              <td class="code">TC_WS_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>WebSocket upgrade rejects unknown WebSocket routes cleanly with HTTP 404</td>
-            </tr>
-          
-            <tr>
-              <td class="num">79</td>
-              <td class="code">TC_WS_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Authorized collaborators connect with server-verified role and clean up empty rooms on leave</td>
-            </tr>
-          
-            <tr>
-              <td class="num">80</td>
-              <td class="code">TC_WS_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>WebSocket gateway answers ping keepalives and returns ws:error on malformed frames without crashing</td>
-            </tr>
-          
-            <tr>
-              <td class="num">81</td>
-              <td class="code">TC_WS_007</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>realtime.auth handles malformed URI encoding, missing tokens/req, and invalid DB role strings</td>
-            </tr>
-          
-            <tr>
-              <td class="num">82</td>
-              <td class="code">TC_WS_008</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>WebSocket gateway rejects connections past maxClientsPerBoard with HTTP 503</td>
-            </tr>
-          
-            <tr>
-              <td class="num">83</td>
-              <td class="code">TC_WS_009</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>WebSocket gateway rejects binary/type-less frames with ws:error and answers yjs:sync-request</td>
-            </tr>
-          
-            <tr>
-              <td class="num">84</td>
-              <td class="code">TC_WS_010</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Revoking board access closes ALL open tabs for that user with code 4003 without affecting peers</td>
-            </tr>
-          
-            <tr>
-              <td class="num">85</td>
-              <td class="code">TC_PRES_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Presence sanitizer clamps cursor coordinates, rejects invalid values, and allowlists tools</td>
-            </tr>
-          
-            <tr>
-              <td class="num">86</td>
-              <td class="code">TC_PRES_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>WebSocket gateway relays presence:state, presence:join, presence:cursor, and presence:leave across collaborators</td>
-            </tr>
-          
-            <tr>
-              <td class="num">87</td>
-              <td class="code">TC_PRES_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Browser presence client deduplicates multi-tab avatars and hides stale remote cursors</td>
-            </tr>
-          
-            <tr>
-              <td class="num">88</td>
-              <td class="code">TC_PRES_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Sanitizer and WS gateway relay presence:selection for editors and block selection spoofing from viewers</td>
-            </tr>
-          
-            <tr>
-              <td class="num">89</td>
-              <td class="code">TC_PRES_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Browser presence client aggregates remote editors per object, clears on role downgrade, and draws badges cleanly</td>
-            </tr>
-          
-            <tr>
-              <td class="num">90</td>
-              <td class="code">TC_PRES_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Presence sanitizer and tracker enforce null/missing-room guards, 50-item selection cap, and multi-connection leave</td>
-            </tr>
-          
-            <tr>
-              <td class="num">91</td>
-              <td class="code">TC_PRES_007</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Sanitizer, WS gateway, and browser presence relay live object drag transforms and block viewer spoofing</td>
-            </tr>
-          
-            <tr>
-              <td class="num">92</td>
-              <td class="code">TC_SVC_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>errorMiddleware returns safe 500 JSON without leaking internal stack traces</td>
-            </tr>
-          
-            <tr>
-              <td class="num">93</td>
-              <td class="code">TC_SVC_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>auth.service validates signup/login, blocks duplicate email &amp; bad password, and logs out cleanly</td>
-            </tr>
-          
-            <tr>
-              <td class="num">94</td>
-              <td class="code">TC_SVC_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>workspace.service enforces non-empty names, owner-only rename/delete &amp; keeps last workspace</td>
-            </tr>
-          
-            <tr>
-              <td class="num">95</td>
-              <td class="code">TC_SVC_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>board.service enforces workspace access, template lookup, rename/move, bgColor hex &amp; delete</td>
-            </tr>
-          
-            <tr>
-              <td class="num">96</td>
-              <td class="code">TC_SVC_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>object.service validates create/update/delete/batch and zeroes connector rotation</td>
-            </tr>
-          
-            <tr>
-              <td class="num">97</td>
-              <td class="code">TC_SVC_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>eval.service blocks requests when ENABLE_EVAL_HOOKS is off and provisions 4 role tokens when enabled</td>
-            </tr>
-          
-            <tr>
-              <td class="num">98</td>
-              <td class="code">TC_VAL_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Only the 7 supported whiteboard shapes are accepted and unsafe types are blocked</td>
-            </tr>
-          
-            <tr>
-              <td class="num">99</td>
-              <td class="code">TC_VAL_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Only the 5 supported fonts are accepted and unknown fonts fall back safely</td>
-            </tr>
-          
-            <tr>
-              <td class="num">100</td>
-              <td class="code">TC_VAL_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Every whiteboard shape type has full default colors, sizes, and text styles</td>
-            </tr>
-          
-            <tr>
-              <td class="num">101</td>
-              <td class="code">TC_VAL_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Canvas positions allow scrolling into negative space while clamping extreme values</td>
-            </tr>
-          
-            <tr>
-              <td class="num">102</td>
-              <td class="code">TC_VAL_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Shape sizes stay within safe limits while connector arrows can point any direction</td>
-            </tr>
-          
-            <tr>
-              <td class="num">103</td>
-              <td class="code">TC_VAL_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Rotation angles stay cleanly within 0 to 359 degrees</td>
-            </tr>
-          
-            <tr>
-              <td class="num">104</td>
-              <td class="code">TC_VAL_007</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Font size controls and +/- buttons stay within 10px to 96px</td>
-            </tr>
-          
-            <tr>
-              <td class="num">105</td>
-              <td class="code">TC_VAL_008</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Color settings accept hex colors and block harmful script or CSS text</td>
-            </tr>
-          
-            <tr>
-              <td class="num">106</td>
-              <td class="code">TC_VAL_009</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Horizontal and vertical text alignment options reject unsupported values</td>
-            </tr>
-          
-            <tr>
-              <td class="num">107</td>
-              <td class="code">TC_VAL_010</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Bold, italic, and flip flags convert cleanly between database numbers and booleans</td>
-            </tr>
-          
-            <tr>
-              <td class="num">108</td>
-              <td class="code">TC_VAL_011</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Layer stack numbers stay within safe integer bounds</td>
-            </tr>
-          
-            <tr>
-              <td class="num">109</td>
               <td class="code">TC_VAL_012</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Board templates parse safely even when empty or formatted differently by MySQL/MariaDB</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Real MySQL starter templates parse cleanly into valid board object arrays</td>
             </tr>
           </tbody>
           </table>
@@ -1023,79 +743,75 @@
         <section class="card">
           <div class="card-head">
             <div>
-              <h2>Set 3 — Database Schema &amp; Security Audits (8 Checks)</h2>
-              <p class="subtitle">Verifies all 14 MySQL tables, foreign keys, starter templates, safe env configuration, and SQL injection protection.</p>
+              <h2>Set 3 — Live Schema, Constraints, Templates &amp; Security (8 Real-MySQL Checks)</h2>
+              <p class="subtitle">Executed directly against real MySQL database &quot;mirro_test&quot;.</p>
             </div>
             <div class="set-counts">
               <span>8 Passed</span>
               
               
+              
             </div>
           </div>
           <table>
             <thead>
-              <tr>
-                <th>#</th>
-                <th>ID</th>
-                <th>Result</th>
-                <th>What Was Checked (Plain English)</th>
-              </tr>
+              <tr><th>#</th><th>ID</th><th>Result</th><th>What Was Checked</th></tr>
             </thead>
             <tbody>
             <tr>
               <td class="num">1</td>
               <td class="code">TC_DB_001</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>All 14 required database tables are declared in schema.sql</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>All 16 required database tables and idx_objects_board_z exist in real MySQL</td>
             </tr>
           
             <tr>
               <td class="num">2</td>
               <td class="code">TC_DB_002</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Database setup script is clean for fresh installs (zero ALTER TABLE statements)</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Fresh schema install executes cleanly with zero ALTER TABLE migrations and idempotent re-run</td>
             </tr>
           
             <tr>
               <td class="num">3</td>
               <td class="code">TC_DB_003</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Board background and all 12 object styling/layer columns exist in schema.sql</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Board background and all 12 object styling/layer columns exist in real MySQL</td>
             </tr>
           
             <tr>
               <td class="num">4</td>
               <td class="code">TC_DB_004</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Foreign keys protect linked boards, members, objects, and audit history</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Foreign keys in real MySQL enforce CASCADE on board delete and SET NULL on audit/workspace delete</td>
             </tr>
           
             <tr>
               <td class="num">5</td>
               <td class="code">TC_DB_005</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>All 3 starter board templates contain valid JSON and allowed whiteboard shapes</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>All 3 starter board templates in real MySQL contain valid JSON and allowed whiteboard shapes</td>
             </tr>
           
             <tr>
               <td class="num">6</td>
               <td class="code">TC_DB_006</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Database credentials load from environment variables with low-memory pool limit (5)</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Active MySQL pool connects using env config, utf8mb4 charset, and connectionLimit=5</td>
             </tr>
           
             <tr>
               <td class="num">7</td>
               <td class="code">TC_DB_007</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>Automated grading endpoint stays locked (403) unless ENABLE_EVAL_HOOKS is enabled</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Live HTTP /api/eval/session endpoint returns 403 unless ENABLE_EVAL_HOOKS=true</td>
             </tr>
           
             <tr>
               <td class="num">8</td>
               <td class="code">TC_DB_008</td>
-              <td><span class="pill pill-pass">Passed</span></td>
-              <td>All SQL queries use safe parameters to prevent SQL injection attacks</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Parameterized queries block live SQL injection against MySQL and pass template interpolation audit</td>
             </tr>
           </tbody>
           </table>
@@ -1104,86 +820,642 @@
         <section class="card">
           <div class="card-head">
             <div>
-              <h2>Set 4 — Live Server, Database &amp; Multi-User Role Checks (9 Feature Groups)</h2>
-              <p class="subtitle">Executed live against http://localhost:3000 with MySQL.</p>
+              <h2>Set 4 — Deep Service, WS Gateway, CRDT, M4 History &amp; M5 Comments (61 Real-MySQL Checks)</h2>
+              <p class="subtitle">Executed directly against real MySQL database &quot;mirro_test&quot;.</p>
             </div>
             <div class="set-counts">
-              <span>9 Passed</span>
+              <span>61 Passed</span>
+              
               
               
             </div>
           </div>
           <table>
             <thead>
-              <tr>
-                <th>#</th>
-                <th>ID</th>
-                <th>Result</th>
-                <th>What Was Checked (Plain English)</th>
-              </tr>
+              <tr><th>#</th><th>ID</th><th>Result</th><th>What Was Checked</th></tr>
+            </thead>
+            <tbody>
+            <tr>
+              <td class="num">1</td>
+              <td class="code">TC_AUTH_008</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Unknown or expired login sessions are blocked automatically</td>
+            </tr>
+          
+            <tr>
+              <td class="num">2</td>
+              <td class="code">TC_AUTH_009</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Valid login sessions recognize the user and allow access</td>
+            </tr>
+          
+            <tr>
+              <td class="num">3</td>
+              <td class="code">TC_AUTH_010</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Authentication handles database connection outages safely without crashing</td>
+            </tr>
+          
+            <tr>
+              <td class="num">4</td>
+              <td class="code">TC_AUTH_011</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Non-members are blocked from opening private boards (403 Forbidden)</td>
+            </tr>
+          
+            <tr>
+              <td class="num">5</td>
+              <td class="code">TC_AUTH_012</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Viewers and commenters are blocked from editing board items</td>
+            </tr>
+          
+            <tr>
+              <td class="num">6</td>
+              <td class="code">TC_AUTH_013</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Board owners can perform all editing actions</td>
+            </tr>
+          
+            <tr>
+              <td class="num">7</td>
+              <td class="code">TC_AUTH_014</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Permission checks handle database outages safely without crashing</td>
+            </tr>
+          
+            <tr>
+              <td class="num">8</td>
+              <td class="code">TC_AUTH_015</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Edge guards handle unknown role comparisons, key length mismatch, and missing boardId param</td>
+            </tr>
+          
+            <tr>
+              <td class="num">9</td>
+              <td class="code">TC_M5_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Object comment broadcasts live and notifies ONLY the tagged board member</td>
+            </tr>
+          
+            <tr>
+              <td class="num">10</td>
+              <td class="code">TC_M5_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Mentioning a non-member returns 400 warning and inserts/notifies nothing</td>
+            </tr>
+          
+            <tr>
+              <td class="num">11</td>
+              <td class="code">TC_M5_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Thread replies notify participants without duplicate mention alerts and resolve broadcasts live</td>
+            </tr>
+          
+            <tr>
+              <td class="num">12</td>
+              <td class="code">TC_M5_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Only comment author or board owner can edit or delete a comment</td>
+            </tr>
+          
+            <tr>
+              <td class="num">13</td>
+              <td class="code">TC_M5_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>All M5 HTTP routes enforce 401 and viewer/commenter/editor/owner RBAC</td>
+            </tr>
+          
+            <tr>
+              <td class="num">14</td>
+              <td class="code">TC_M5_007</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Board invite pushes live notification and notification inbox stays isolated per user</td>
+            </tr>
+          
+            <tr>
+              <td class="num">15</td>
+              <td class="code">TC_M5_010</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>@all and @everyone notify all other board members, dedupe on edit, and appear in UI autocomplete</td>
+            </tr>
+          
+            <tr>
+              <td class="num">16</td>
+              <td class="code">TC_M5_011</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Blocks self-mentions and disambiguates duplicate names by email in API and UI</td>
+            </tr>
+          
+            <tr>
+              <td class="num">17</td>
+              <td class="code">TC_M5_012</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Commenting on a live unflushed CRDT object flushes it to MySQL and preserves objectId anchor</td>
+            </tr>
+          
+            <tr>
+              <td class="num">18</td>
+              <td class="code">TC_DB_REAL_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>All 16 schema tables, idx_objects_board_z index, and 3 starter templates exist in real MySQL</td>
+            </tr>
+          
+            <tr>
+              <td class="num">19</td>
+              <td class="code">TC_DB_REAL_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Foreign keys, UNIQUE email, ENUM constraints, CASCADE &amp; SET NULL behave accurately in MySQL</td>
+            </tr>
+          
+            <tr>
+              <td class="num">20</td>
+              <td class="code">TC_DB_REAL_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Auth session persistence stores salted scrypt hashes, SHA-256 token hashes, and enforces expires_at</td>
+            </tr>
+          
+            <tr>
+              <td class="num">21</td>
+              <td class="code">TC_DB_REAL_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Transaction rollback leaves zero partial rows when a multi-step MySQL write fails</td>
+            </tr>
+          
+            <tr>
+              <td class="num">22</td>
+              <td class="code">TC_DB_REAL_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>M4 MEDIUMBLOB snapshot/update/version round-trip and 2,000-object real MySQL hydration under 2s</td>
+            </tr>
+          
+            <tr>
+              <td class="num">23</td>
+              <td class="code">TC_DB_REAL_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>M5 comments thread cascade delete and per-user notification isolation in real MySQL</td>
+            </tr>
+          
+            <tr>
+              <td class="num">24</td>
+              <td class="code">TC_M4_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>seedRoomDocFromDb restores fast from compacted snapshot + newer updates and falls back safely</td>
+            </tr>
+          
+            <tr>
+              <td class="num">25</td>
+              <td class="code">TC_M4_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>compactBoard persists merged snapshot, prunes deltas, and resets active room counters</td>
+            </tr>
+          
+            <tr>
+              <td class="num">26</td>
+              <td class="code">TC_M4_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>createBoardVersion, getBoardVersionHistory, and pruneOldVersions enforce cap cleanly</td>
+            </tr>
+          
+            <tr>
+              <td class="num">27</td>
+              <td class="code">TC_M4_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>restoreBoardVersion handles 404/422, creates safety backup, and broadcasts live room delta</td>
+            </tr>
+          
+            <tr>
+              <td class="num">28</td>
+              <td class="code">TC_M4_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>2,000-object Yjs snapshot encode/decode/seed completes under 2,000ms and pan skips O(N^2) occlusion</td>
+            </tr>
+          
+            <tr>
+              <td class="num">29</td>
+              <td class="code">TC_M4_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>flushRoom automatically compacts snapshot at the 40-update threshold and resets counters</td>
+            </tr>
+          
+            <tr>
+              <td class="num">30</td>
+              <td class="code">TC_M4_007</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>M4 HTTP routes enforce 401/403 RBAC across viewer, commenter, editor, and owner roles</td>
+            </tr>
+          
+            <tr>
+              <td class="num">31</td>
+              <td class="code">TC_M4_009</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Post-restore edits survive server restart with continuous Yjs vector clocks and pendingStructs fallback</td>
+            </tr>
+          
+            <tr>
+              <td class="num">32</td>
+              <td class="code">TC_CRDT_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Lazy room seeds Y.Doc from DB rows and evicts idle rooms cleanly after last user disconnects</td>
+            </tr>
+          
+            <tr>
+              <td class="num">33</td>
+              <td class="code">TC_CRDT_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Concurrent field edits from two editors merge cleanly and converge to identical state</td>
+            </tr>
+          
+            <tr>
+              <td class="num">34</td>
+              <td class="code">TC_CRDT_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Server blocks viewer/commenter writes and prevents non-owner editors from renaming the board</td>
+            </tr>
+          
+            <tr>
+              <td class="num">35</td>
+              <td class="code">TC_CRDT_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Dirty CRDT upserts, deletes, and background edits flush transactionally to MySQL</td>
+            </tr>
+          
+            <tr>
+              <td class="num">36</td>
+              <td class="code">TC_CRDT_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>REST mutations propagate into active Yjs rooms and broadcast deltas to connected sockets</td>
+            </tr>
+          
+            <tr>
+              <td class="num">37</td>
+              <td class="code">TC_CRDT_007</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Live access updates immediately enforce new role on active sockets and disconnect removed users</td>
+            </tr>
+          
+            <tr>
+              <td class="num">38</td>
+              <td class="code">TC_SHARE_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Share service updates active link roles and notifies live room on member role change, removal, and link upgrade</td>
+            </tr>
+          
+            <tr>
+              <td class="num">39</td>
+              <td class="code">TC_CRDT_008</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>realtime.sync covers fallback sanitization, meta.name DB flush, empty flush, and rollback re-queue on SQL error</td>
+            </tr>
+          
+            <tr>
+              <td class="num">40</td>
+              <td class="code">TC_CRDT_009</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>12 concurrent editors and offline/reconnect edits merge cleanly without conflicts</td>
+            </tr>
+          
+            <tr>
+              <td class="num">41</td>
+              <td class="code">TC_CRDT_010</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Realtime WebSocket creates, edits, deletes, and background updates record activity logs</td>
+            </tr>
+          
+            <tr>
+              <td class="num">42</td>
+              <td class="code">TC_CRDT_011</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Duplicate rename guard, replacement field diffing, and pre-eviction flush preserve state and logs</td>
+            </tr>
+          
+            <tr>
+              <td class="num">43</td>
+              <td class="code">TC_CRDT_012</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Concurrent flushRoom calls serialize via single-flight loop and commit all pending writes</td>
+            </tr>
+          
+            <tr>
+              <td class="num">44</td>
+              <td class="code">TC_WS_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>WebSocket upgrade rejects missing, unknown, or expired login tokens with HTTP 401</td>
+            </tr>
+          
+            <tr>
+              <td class="num">45</td>
+              <td class="code">TC_WS_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>WebSocket upgrade rejects signed-in users who are not members of the board with HTTP 403</td>
+            </tr>
+          
+            <tr>
+              <td class="num">46</td>
+              <td class="code">TC_WS_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>WebSocket upgrade rejects unknown WebSocket routes cleanly with HTTP 404</td>
+            </tr>
+          
+            <tr>
+              <td class="num">47</td>
+              <td class="code">TC_WS_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Authorized collaborators connect with server-verified role and clean up empty rooms on leave</td>
+            </tr>
+          
+            <tr>
+              <td class="num">48</td>
+              <td class="code">TC_WS_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>WebSocket gateway answers ping keepalives and returns ws:error on malformed frames without crashing</td>
+            </tr>
+          
+            <tr>
+              <td class="num">49</td>
+              <td class="code">TC_WS_007</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>realtime.auth handles malformed URI encoding, missing tokens/req, and invalid DB role strings</td>
+            </tr>
+          
+            <tr>
+              <td class="num">50</td>
+              <td class="code">TC_WS_008</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>WebSocket gateway rejects connections past maxClientsPerBoard with HTTP 503</td>
+            </tr>
+          
+            <tr>
+              <td class="num">51</td>
+              <td class="code">TC_WS_009</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>WebSocket gateway rejects binary/type-less frames with ws:error and answers yjs:sync-request</td>
+            </tr>
+          
+            <tr>
+              <td class="num">52</td>
+              <td class="code">TC_WS_010</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Revoking board access closes ALL open tabs for that user with code 4003 without affecting peers</td>
+            </tr>
+          
+            <tr>
+              <td class="num">53</td>
+              <td class="code">TC_WS_011</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>/ws/notifications enforces 401 auth, delivers live user events without board rooms, and cleans up on close</td>
+            </tr>
+          
+            <tr>
+              <td class="num">54</td>
+              <td class="code">TC_PRES_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>WebSocket gateway relays presence:state, presence:join, presence:cursor, and presence:leave across collaborators</td>
+            </tr>
+          
+            <tr>
+              <td class="num">55</td>
+              <td class="code">TC_PRES_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Sanitizer and WS gateway relay presence:selection for editors and block selection spoofing from viewers</td>
+            </tr>
+          
+            <tr>
+              <td class="num">56</td>
+              <td class="code">TC_PRES_007</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Sanitizer, WS gateway, and browser presence relay live object drag transforms and block viewer spoofing</td>
+            </tr>
+          
+            <tr>
+              <td class="num">57</td>
+              <td class="code">TC_SVC_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>auth.service validates signup/login, blocks duplicate email &amp; bad password, and logs out cleanly</td>
+            </tr>
+          
+            <tr>
+              <td class="num">58</td>
+              <td class="code">TC_SVC_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>workspace.service enforces non-empty names, owner-only rename/delete &amp; keeps last workspace</td>
+            </tr>
+          
+            <tr>
+              <td class="num">59</td>
+              <td class="code">TC_SVC_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>board.service enforces workspace access, template lookup, rename/move, bgColor hex &amp; delete</td>
+            </tr>
+          
+            <tr>
+              <td class="num">60</td>
+              <td class="code">TC_SVC_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>object.service validates create/update/delete/batch and zeroes connector rotation</td>
+            </tr>
+          
+            <tr>
+              <td class="num">61</td>
+              <td class="code">TC_SVC_006</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>eval.service blocks requests when ENABLE_EVAL_HOOKS is off and provisions 4 role tokens when enabled</td>
+            </tr>
+          </tbody>
+          </table>
+        </section>
+      
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Set 5 — Live HTTP Server, Database &amp; Multi-User RBAC Checks (11 Feature Groups)</h2>
+              <p class="subtitle">Executed against auto-started isolated test server (http://127.0.0.1:56531) using &quot;mirro_test&quot;.</p>
+            </div>
+            <div class="set-counts">
+              <span>11 Passed</span>
+              
+              
+              
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>#</th><th>ID</th><th>Result</th><th>What Was Checked</th></tr>
             </thead>
             <tbody>
             <tr>
               <td class="num">1</td>
               <td class="code">Check 01</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Website pages load properly and server health check responds</td>
             </tr>
           
             <tr>
               <td class="num">2</td>
               <td class="code">Check 02</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Users can sign up, log in, load profile, and log out (blocks bad passwords)</td>
             </tr>
           
             <tr>
               <td class="num">3</td>
               <td class="code">Check 03</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Workspaces can be created, renamed, and deleted while protecting boards</td>
             </tr>
           
             <tr>
               <td class="num">4</td>
               <td class="code">Check 04</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Active starter board templates load for logged-in users</td>
             </tr>
           
             <tr>
               <td class="num">5</td>
               <td class="code">Check 05</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Boards can be created from templates, renamed, moved between workspaces, and deleted</td>
             </tr>
           
             <tr>
               <td class="num">6</td>
               <td class="code">Check 06</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>All 7 whiteboard shape types, colors, fonts, mirror, layers, and batch edits save to MySQL</td>
             </tr>
           
             <tr>
               <td class="num">7</td>
               <td class="code">Check 07</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Collaborator invites and expiring share links enforce privacy and prevent owner downgrade</td>
             </tr>
           
             <tr>
               <td class="num">8</td>
               <td class="code">Check 08</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Board activity history and private personal audit logs stay strictly isolated per user</td>
             </tr>
           
             <tr>
               <td class="num">9</td>
               <td class="code">Check 09</td>
-              <td><span class="pill pill-pass">Passed</span></td>
+              <td><span class="pill pill-pass">PASS</span></td>
               <td>Owner, editor, commenter, and viewer role restrictions block unauthorized edits</td>
+            </tr>
+          
+            <tr>
+              <td class="num">10</td>
+              <td class="code">Check 10</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Version history checkpoints, compaction, and reversible restore preserve objects and comments in MySQL</td>
+            </tr>
+          
+            <tr>
+              <td class="num">11</td>
+              <td class="code">Check 11</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Threaded comments, @all, self-mention/duplicate-name guards, and private notifications persist in MySQL</td>
+            </tr>
+          </tbody>
+          </table>
+        </section>
+      
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Set 6 — M1 Security/IDOR, Phase 8 Eval Contracts &amp; M4 Restart/2K Benchmark (11 Real-MySQL Checks)</h2>
+              <p class="subtitle">Executed directly against real MySQL database &quot;mirro_test&quot;.</p>
+            </div>
+            <div class="set-counts">
+              <span>10 Passed</span>
+              <span class="c-fail">1 Failed</span>
+              
+              
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>#</th><th>ID</th><th>Result</th><th>What Was Checked</th></tr>
+            </thead>
+            <tbody>
+            <tr>
+              <td class="num">1</td>
+              <td class="code">TC_EVAL_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>ENABLE_EVAL_HOOKS=false strictly blocks POST /api/eval/session with 403</td>
+            </tr>
+          
+            <tr>
+              <td class="num">2</td>
+              <td class="code">TC_EVAL_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>POST /api/eval/session returns exact contract keys and never leaks tokens in logs</td>
+            </tr>
+          
+            <tr>
+              <td class="num">3</td>
+              <td class="code">TC_EVAL_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>GET/POST/PATCH /api/boards/:boardId/objects contracts and 4-role RBAC enforcement</td>
+            </tr>
+          
+            <tr>
+              <td class="num">4</td>
+              <td class="code">TC_EVAL_004</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>REST POST/PATCH mutations propagate into the live Yjs CRDT room and connected WS clients</td>
+            </tr>
+          
+            <tr>
+              <td class="num">5</td>
+              <td class="code">TC_EVAL_005</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Simultaneous multi-user REST API writes produce zero lost objects or duplicates</td>
+            </tr>
+          
+            <tr>
+              <td class="num">6</td>
+              <td class="code">TC_M1_SEC_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Registration, login, invalid credentials, duplicate email, missing/invalid/expired token, logout</td>
+            </tr>
+          
+            <tr>
+              <td class="num">7</td>
+              <td class="code">TC_M1_SEC_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Cross-workspace and IDOR access across boards, objects, versions, comments, logs, and members is blocked</td>
+            </tr>
+          
+            <tr>
+              <td class="num">8</td>
+              <td class="code">TC_M1_SEC_003</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Member invite, role change, share-link lifecycle, expired link, and privilege escalation prevention</td>
+            </tr>
+          
+            <tr>
+              <td class="num">9</td>
+              <td class="code">TC_M4_RESTART_001</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Data written via REST + WS survives real child server.js restart, compaction, and restore</td>
+            </tr>
+          
+            <tr>
+              <td class="num">10</td>
+              <td class="code">TC_M4_RESTART_002</td>
+              <td><span class="pill pill-pass">PASS</span></td>
+              <td>Interrupted/corrupt snapshot recovers seamlessly from normalized board_objects rows</td>
+            </tr>
+          
+            <tr>
+              <td class="num">11</td>
+              <td class="code">TC_M4_BENCH_2000</td>
+              <td><span class="pill pill-fail">FAIL</span></td>
+              <td>2,000-object benchmark measures API latency, snapshot hydration, deserialization, and heap delta (&lt;2000ms)<div class="err-note">Error: 2,000-object API GET took 2082.4ms (&gt;2000ms target)</div></td>
             </tr>
           </tbody>
           </table>
@@ -1194,8 +1466,8 @@
     <section class="card">
       <div class="card-head">
         <div>
-          <h2>Core Backend Test Coverage</h2>
-          <p class="subtitle">Percentage of lines, decision branches, and functions verified across core backend utilities and permission checks.</p>
+          <h2>Full Backend Code Coverage (<code>src/**/*.js</code>)</h2>
+          <p class="subtitle">Honest coverage across all backend modules (services, models, controllers, routes, middleware, realtime, and utilities).</p>
         </div>
       </div>
       <table>
@@ -1204,6 +1476,20 @@
         </thead>
         <tbody>
         <tr>
+          <td><code>src/app.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>0.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/config/env.js</code></td>
+          <td>100.00%</td>
+          <td>28.57%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
           <td><code>src/constants/board.constants.js</code></td>
           <td>100.00%</td>
           <td>100.00%</td>
@@ -1211,44 +1497,394 @@
         </tr>
       
         <tr>
+          <td><code>src/database/pool.js</code></td>
+          <td>70.59%</td>
+          <td>100.00%</td>
+          <td>50.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/middleware/async-handler.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
           <td><code>src/middleware/auth.middleware.js</code></td>
+          <td>94.17%</td>
+          <td>86.67%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/middleware/error.middleware.js</code></td>
           <td>100.00%</td>
           <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/authentication/auth.controller.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/authentication/auth.model.js</code></td>
+          <td>100.00%</td>
+          <td>85.71%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/authentication/auth.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/authentication/auth.service.js</code></td>
+          <td>98.29%</td>
+          <td>86.67%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/authentication/auth.validation.js</code></td>
+          <td>94.59%</td>
+          <td>64.29%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/boards/board.controller.js</code></td>
+          <td>75.00%</td>
+          <td>100.00%</td>
+          <td>40.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/boards/board.model.js</code></td>
+          <td>95.22%</td>
+          <td>70.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/boards/board.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/boards/board.service.js</code></td>
+          <td>100.00%</td>
+          <td>70.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/comments/comment.controller.js</code></td>
+          <td>51.92%</td>
+          <td>100.00%</td>
+          <td>40.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/comments/comment.model.js</code></td>
+          <td>99.21%</td>
+          <td>48.84%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/comments/comment.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/comments/comment.service.js</code></td>
+          <td>84.75%</td>
+          <td>73.08%</td>
+          <td>55.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/comments/comment.validation.js</code></td>
+          <td>92.39%</td>
+          <td>62.22%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/eval/eval.controller.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/eval/eval.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/eval/eval.service.js</code></td>
+          <td>97.37%</td>
+          <td>88.89%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/health/health.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/history/history.controller.js</code></td>
+          <td>90.91%</td>
+          <td>100.00%</td>
+          <td>75.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/history/history.model.js</code></td>
+          <td>93.56%</td>
+          <td>49.18%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/history/history.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/history/history.service.js</code></td>
+          <td>95.73%</td>
+          <td>54.35%</td>
+          <td>61.54%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/logs/log.controller.js</code></td>
+          <td>50.00%</td>
+          <td>100.00%</td>
+          <td>0.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/logs/log.model.js</code></td>
+          <td>37.50%</td>
+          <td>100.00%</td>
+          <td>0.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/logs/log.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/notifications/notification.controller.js</code></td>
+          <td>76.00%</td>
+          <td>100.00%</td>
+          <td>33.33%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/notifications/notification.model.js</code></td>
+          <td>100.00%</td>
+          <td>90.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/notifications/notification.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/notifications/notification.service.js</code></td>
+          <td>100.00%</td>
+          <td>60.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/objects/object.controller.js</code></td>
+          <td>85.37%</td>
+          <td>100.00%</td>
+          <td>60.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/objects/object.model.js</code></td>
+          <td>100.00%</td>
+          <td>88.89%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/objects/object.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/objects/object.service.js</code></td>
+          <td>69.26%</td>
+          <td>68.39%</td>
+          <td>66.67%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/objects/object.validation.js</code></td>
+          <td>92.65%</td>
+          <td>85.29%</td>
           <td>100.00%</td>
         </tr>
       
         <tr>
           <td><code>src/modules/realtime/realtime.auth.js</code></td>
+          <td>98.45%</td>
+          <td>93.33%</td>
           <td>100.00%</td>
-          <td>100.00%</td>
-          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/realtime/realtime.gateway.js</code></td>
+          <td>89.62%</td>
+          <td>79.46%</td>
+          <td>73.33%</td>
         </tr>
       
         <tr>
           <td><code>src/modules/realtime/realtime.presence.js</code></td>
-          <td>100.00%</td>
-          <td>98.11%</td>
+          <td>99.28%</td>
+          <td>63.24%</td>
           <td>100.00%</td>
         </tr>
       
         <tr>
+          <td><code>src/modules/realtime/realtime.rooms.js</code></td>
+          <td>87.35%</td>
+          <td>80.60%</td>
+          <td>88.64%</td>
+        </tr>
+      
+        <tr>
           <td><code>src/modules/realtime/realtime.sync.js</code></td>
+          <td>98.20%</td>
+          <td>88.89%</td>
+          <td>80.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/sharing/share.controller.js</code></td>
+          <td>88.89%</td>
+          <td>100.00%</td>
+          <td>75.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/sharing/share.model.js</code></td>
+          <td>100.00%</td>
+          <td>80.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/sharing/share.routes.js</code></td>
           <td>100.00%</td>
           <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/sharing/share.service.js</code></td>
+          <td>90.24%</td>
+          <td>44.74%</td>
+          <td>80.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/templates/template.controller.js</code></td>
+          <td>70.00%</td>
+          <td>100.00%</td>
+          <td>0.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/templates/template.model.js</code></td>
+          <td>75.00%</td>
+          <td>100.00%</td>
+          <td>50.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/templates/template.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/workspaces/workspace.controller.js</code></td>
+          <td>90.00%</td>
+          <td>100.00%</td>
+          <td>75.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/workspaces/workspace.model.js</code></td>
+          <td>96.83%</td>
+          <td>80.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/workspaces/workspace.routes.js</code></td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+          <td>100.00%</td>
+        </tr>
+      
+        <tr>
+          <td><code>src/modules/workspaces/workspace.service.js</code></td>
+          <td>96.88%</td>
+          <td>80.95%</td>
           <td>100.00%</td>
         </tr>
       
         <tr>
           <td><code>src/utils/board-geometry.js</code></td>
           <td>100.00%</td>
-          <td>97.12%</td>
+          <td>93.75%</td>
           <td>100.00%</td>
         </tr>
       
         <tr>
           <td><code>src/utils/crypto.js</code></td>
           <td>100.00%</td>
-          <td>91.30%</td>
+          <td>92.00%</td>
           <td>100.00%</td>
         </tr>
       
@@ -1260,9 +1896,16 @@
         </tr>
       
         <tr>
+          <td><code>src/utils/logger.js</code></td>
+          <td>98.39%</td>
+          <td>50.00%</td>
+          <td>66.67%</td>
+        </tr>
+      
+        <tr>
           <td><code>src/utils/validation.js</code></td>
           <td>100.00%</td>
-          <td>98.80%</td>
+          <td>91.14%</td>
           <td>100.00%</td>
         </tr>
       </tbody>

@@ -126,6 +126,16 @@ export async function createBoardWithObjects({ boardId, name, ownerId, workspace
   }
 }
 
+const lastBoardTouchSecond = new Map();
+
+function markBoardTouched(boardId, sec = Math.floor(Date.now() / 1000)) {
+  if (lastBoardTouchSecond.size > 1000 && !lastBoardTouchSecond.has(boardId)) {
+    const oldest = lastBoardTouchSecond.keys().next().value;
+    if (oldest !== undefined) lastBoardTouchSecond.delete(oldest);
+  }
+  lastBoardTouchSecond.set(boardId, sec);
+}
+
 /**
  * Updates mutable board metadata columns and bumps updated_at.
  * @param {string} boardId
@@ -138,6 +148,7 @@ export async function updateBoardFields(boardId, updates, values) {
     `UPDATE boards SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
     [...values, boardId],
   );
+  markBoardTouched(boardId);
 }
 
 /**
@@ -151,15 +162,27 @@ export async function updateBoardBackgroundColor(boardId, bgColor) {
     'UPDATE boards SET bg_color = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
     [bgColor, boardId],
   );
+  markBoardTouched(boardId);
 }
 
 /**
- * Bumps a board's updated_at timestamp.
+ * Bumps a board's updated_at timestamp, coalesced to once per Unix second per board
+ * to match MySQL TIMESTAMP precision and prevent hot-row lock contention under bursts.
  * @param {string} boardId
  * @returns {Promise<void>}
  */
 export async function touchBoardUpdatedAt(boardId) {
-  await pool.query('UPDATE boards SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', [boardId]);
+  const sec = Math.floor(Date.now() / 1000);
+  if (lastBoardTouchSecond.get(boardId) === sec) {
+    return;
+  }
+  markBoardTouched(boardId, sec);
+  try {
+    await pool.query('UPDATE boards SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', [boardId]);
+  } catch (err) {
+    lastBoardTouchSecond.delete(boardId);
+    throw err;
+  }
 }
 
 /**
@@ -176,6 +199,7 @@ export async function deleteBoardCascade(boardId) {
     await conn.query('DELETE FROM board_members WHERE board_id = ?', [boardId]);
     await conn.query('DELETE FROM boards WHERE id = ?', [boardId]);
     await conn.commit();
+    lastBoardTouchSecond.delete(boardId);
   } catch (err) {
     await conn.rollback();
     throw err;

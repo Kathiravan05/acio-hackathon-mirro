@@ -242,16 +242,18 @@ export async function createBoardObject(boardId, userId, body) {
   };
 
   await insertBoardObject(object);
-  await touchBoardUpdatedAt(boardId);
 
   const snippet = shortSnippet(text);
   const label = type === 'sticky' ? 'sticky note' : type === 'halfcircle' ? 'half circle' : type;
-  await logActivity(
-    boardId,
-    userId,
-    'object.added',
-    snippet ? `Added ${label} "${snippet}"` : `Added ${label}`,
-  );
+  await Promise.all([
+    touchBoardUpdatedAt(boardId),
+    logActivity(
+      boardId,
+      userId,
+      'object.added',
+      snippet ? `Added ${label} "${snippet}"` : `Added ${label}`,
+    ),
+  ]);
   defaultRoomManager.applyRestMutation(boardId, { upsertObjects: [object] });
 
   return { status: 201, body: { id, object } };
@@ -270,12 +272,117 @@ export async function batchMutateBoardObjects(boardId, userId, body) {
     return { status: 400, body: { error: validated.error } };
   }
 
-  const { updates, deleteIds } = validated;
+  const { creates = [], updates, deleteIds } = validated;
+  let created = 0;
   let updated = 0;
   let deleted = 0;
+  const createdObjects = [];
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+
+    if (creates.length > 0) {
+      let baseZ = await getMaxBoardZIndex(boardId, conn);
+      const idRe = /^[A-Za-z0-9_-]{3,64}$/;
+      const rows = [];
+      for (const raw of creates) {
+        const type = raw?.type && ALLOWED_TYPES.has(raw.type) ? raw.type : 'sticky';
+        const def = DEFAULT_OBJECT_STYLE[type];
+        const rawId = typeof raw?.id === 'string' ? raw.id.trim() : '';
+        const id = rawId && idRe.test(rawId) ? rawId : makeId('obj');
+        const { w, h } = clampObjectSize(type, raw?.w, raw?.h);
+        const zIndex = raw?.zIndex !== undefined
+          ? normalizeZIndex(raw.zIndex)
+          : normalizeZIndex(++baseZ);
+        const obj = {
+          id,
+          boardId,
+          type,
+          x: clampCoord(raw?.x, 80),
+          y: clampCoord(raw?.y, 80),
+          w,
+          h,
+          text: String(raw?.text ?? def.text).slice(0, 5000),
+          color: normalizeColor(raw?.color, def.color),
+          rotation: type === 'connector' ? 0 : normalizeRotation(raw?.rotation),
+          textColor: normalizeColor(raw?.textColor, def.textColor),
+          fontFamily: normalizeFontFamily(raw?.fontFamily ?? def.fontFamily),
+          fontSize: clampFontSize(raw?.fontSize ?? def.fontSize),
+          isBold: raw?.isBold !== undefined ? toBool(raw.isBold) : def.isBold,
+          isItalic: raw?.isItalic !== undefined ? toBool(raw.isItalic) : def.isItalic,
+          bgColor: normalizeOptionalColor(raw?.bgColor),
+          flipX: raw?.flipX !== undefined ? toBool(raw.flipX) : false,
+          flipY: raw?.flipY !== undefined ? toBool(raw.flipY) : false,
+          textAlign: normalizeTextAlign(raw?.textAlign),
+          textVAlign: normalizeTextVAlign(raw?.textVAlign),
+          zIndex,
+        };
+        createdObjects.push(obj);
+        rows.push([
+          obj.id,
+          obj.boardId,
+          obj.type,
+          obj.x,
+          obj.y,
+          obj.w,
+          obj.h,
+          obj.text,
+          obj.color,
+          obj.rotation,
+          obj.textColor,
+          obj.fontFamily,
+          obj.fontSize,
+          obj.isBold ? 1 : 0,
+          obj.isItalic ? 1 : 0,
+          obj.bgColor,
+          obj.flipX ? 1 : 0,
+          obj.flipY ? 1 : 0,
+          obj.textAlign,
+          obj.textVAlign,
+          obj.zIndex,
+        ]);
+      }
+
+      const candidateIds = createdObjects.map((o) => o.id);
+      const inClause = candidateIds.map(() => '?').join(', ');
+      const [existingRows] = await conn.query(
+        `SELECT id, board_id AS boardId FROM board_objects WHERE id IN (${inClause})`,
+        candidateIds,
+      );
+      const foreign = existingRows.find((r) => r.boardId !== boardId);
+      if (foreign) {
+        await conn.rollback();
+        return {
+          status: 409,
+          body: { error: `Object ID "${foreign.id}" already belongs to another board.` },
+        };
+      }
+      const existingSameBoard = new Set(existingRows.map((r) => r.id));
+      const newRows = [];
+      const newObjects = [];
+      for (let i = 0; i < createdObjects.length; i += 1) {
+        if (existingSameBoard.has(createdObjects[i].id)) continue;
+        newObjects.push(createdObjects[i]);
+        newRows.push(rows[i]);
+      }
+
+      if (newRows.length > 0) {
+        const placeholders = newRows
+          .map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .join(', ');
+        await conn.query(
+          `INSERT INTO board_objects (
+             id, board_id, type, x, y, w, h, text, color, rotation,
+             text_color, font_family, font_size, is_bold, is_italic, bg_color,
+             flip_x, flip_y, text_align, text_valign, z_index
+           ) VALUES ${placeholders}`,
+          newRows.flat(),
+        );
+      }
+      createdObjects.length = 0;
+      createdObjects.push(...newObjects);
+      created = newObjects.length;
+    }
 
     for (const item of updates) {
       const objId = String(item?.id || '').trim();
@@ -405,25 +512,38 @@ export async function batchMutateBoardObjects(boardId, userId, body) {
   }
 
   const parts = [];
+  if (created > 0) parts.push(`created ${created}`);
   if (updated > 0) parts.push(`updated ${updated}`);
   if (deleted > 0) parts.push(`deleted ${deleted}`);
   if (parts.length > 0) {
     await logActivity(boardId, userId, 'object.updated', `Batch ${parts.join(', ')} objects`);
   }
 
-  if (updated > 0 || deleted > 0) {
-    const upsertObjects = [];
+  if (created > 0 || updated > 0 || deleted > 0) {
+    const upsertObjects = [...createdObjects];
     if (updated > 0) {
-      const latestObjects = await getBoardObjects(boardId);
-      const updatedIds = new Set(updates.map((u) => String(u?.id || '').trim()).filter(Boolean));
-      for (const obj of latestObjects) {
-        if (updatedIds.has(obj.id)) upsertObjects.push(obj);
+      const updatedIds = [...new Set(updates.map((u) => String(u?.id || '').trim()).filter(Boolean))];
+      if (updatedIds.length > 0) {
+        const placeholders = updatedIds.map(() => '?').join(', ');
+        const [rows] = await pool.query(
+          `SELECT id, board_id AS boardId, type, x, y, w, h, text, color, rotation,
+                  text_color AS textColor, font_family AS fontFamily, font_size AS fontSize,
+                  is_bold AS isBold, is_italic AS isItalic, bg_color AS bgColor,
+                  flip_x AS flipX, flip_y AS flipY, text_align AS textAlign,
+                  text_valign AS textVAlign, z_index AS zIndex
+           FROM board_objects
+           WHERE board_id = ? AND id IN (${placeholders})`,
+          [boardId, ...updatedIds],
+        );
+        for (const row of rows) {
+          upsertObjects.push(normalizeObjectRow(row));
+        }
       }
     }
     defaultRoomManager.applyRestMutation(boardId, { upsertObjects, deleteIds });
   }
 
-  return { status: 200, body: { ok: true, updated, deleted } };
+  return { status: 200, body: { ok: true, created, updated, deleted } };
 }
 
 /**
@@ -452,7 +572,6 @@ export async function updateBoardObject(boardId, objectId, userId, body) {
   }
 
   await updateBoardObjectFields(boardId, objectId, fields, values);
-  await touchBoardUpdatedAt(boardId);
 
   const changes = [];
   if (body?.text !== undefined) {
@@ -471,7 +590,10 @@ export async function updateBoardObject(boardId, objectId, userId, body) {
   const detail = changes.length > 0
     ? `Updated ${label}: ${changes.join(', ')}`
     : 'Updated board object';
-  await logActivity(boardId, userId, 'object.updated', detail);
+  await Promise.all([
+    touchBoardUpdatedAt(boardId),
+    logActivity(boardId, userId, 'object.updated', detail),
+  ]);
   defaultRoomManager.applyRestMutation(boardId, { upsertObjects: [nextObj] });
 
   return { status: 200, body: { ok: true, object: nextObj } };
@@ -491,16 +613,18 @@ export async function deleteBoardObject(boardId, objectId, userId) {
   }
 
   await deleteBoardObjectRecord(boardId, objectId);
-  await touchBoardUpdatedAt(boardId);
 
   const label = existing.type === 'sticky' ? 'sticky note' : existing.type;
   const snippet = shortSnippet(existing.text);
-  await logActivity(
-    boardId,
-    userId,
-    'object.deleted',
-    snippet ? `Deleted ${label} "${snippet}"` : `Deleted ${label}`,
-  );
+  await Promise.all([
+    touchBoardUpdatedAt(boardId),
+    logActivity(
+      boardId,
+      userId,
+      'object.deleted',
+      snippet ? `Deleted ${label} "${snippet}"` : `Deleted ${label}`,
+    ),
+  ]);
   defaultRoomManager.applyRestMutation(boardId, { deleteIds: [objectId] });
 
   return { status: 200, body: { ok: true } };

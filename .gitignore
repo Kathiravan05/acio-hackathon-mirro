@@ -1,6 +1,19 @@
+# Dependencies
 node_modules/
+
+# Environment & secrets (keep committed templates)
 .env
 .env.*
 !.env.example
-data/
+!.env.test.example
+
+# Generated test & browser artifacts
+test-results/
+playwright-report/
+blob-report/
+tests/reports/*.html
+
+# OS & editor files
+.DS_Store
+Thumbs.db
 *.log

@@ -15,8 +15,8 @@ export default async function* jsonReporter(source) {
         nesting: data.nesting ?? 0,
         kind: data.details?.type || 'test',
         durationMs: Number(data.details?.duration_ms || 0),
-        skip: Boolean(data.skip),
-        todo: Boolean(data.todo),
+        skip: data.skip || false,
+        todo: data.todo || false,
         error: errMsg,
       })}\n`;
     } else if (event.type === 'test:coverage') {
