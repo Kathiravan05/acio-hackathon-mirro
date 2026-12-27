@@ -1,0 +1,63 @@
+Your problem statement · Full Stack Developer · Scale
+
+Mirro: a realtime collaborative whiteboard with an AI facilitator
+
+Overview
+
+Teams run retros, brainstorms and system design sessions on whiteboards. Build Mirro: an infinite canvas where many people edit at once without conflicts, offline edits merge cleanly, and an AI facilitator clusters sticky notes, turns text into diagrams and summarises the board.
+
+Architecture expected (multiple services)
+
+Web client (canvas), realtime sync server (CRDT; Yjs or Automerge are fine), persistence (snapshots plus incremental updates), an API (auth, workspaces, permissions), and an async AI worker.
+
+Test hooks our automated tests use (keep them exactly; enable them with an env flag on your deployment):
+
+POST /api/eval/session creates a board with four users and returns {"board_id", "owner_token", "editor_token", "commenter_token", "viewer_token"}.
+GET /api/boards/{board_id}/objects returns {"objects": [{"id", "type", "x", "y", "w", "h", "text", ...}]}; POST creates one ({"type": "sticky|rect|ellipse|text|connector|frame", "x", "y", "w", "h", "text"}, returns {"id"}); PATCH /api/boards/{board_id}/objects/{id} updates fields. Send Authorization: Bearer <token>. These must go through the same CRDT as the canvas so browsers see the changes live.
+Our tests hit these from many users at once, then open the board in several browsers. Your GitHub repo must be public, created after the brief unlocks.
+
+Core requirements
+Mandatory
+
+M1 Workspaces and permissions: auth, workspaces, boards, roles (owner, editor, commenter, viewer) enforced on the server, share links.
+
+M2 Canvas: infinite pan and zoom; shapes, sticky notes, text, connectors, frames; select, move, resize; undo and redo per user.
+
+M3 Realtime collaboration: CRDT sync, live cursors and names, 10+ concurrent editors without conflicts. Reconnect and offline edits merge.
+
+M4 Persistence and history: snapshot compaction, version history with restore, a 2,000-object board loads in under 2 seconds.
+
+M5 Comments: comments and mentions on objects, with notifications.
+
+M6 AI facilitator: (a) cluster selected sticky notes into labelled themes on the canvas; (b) text to diagram ("draw the architecture of a URL shortener") as editable shapes and connectors; (c) board summary with action items. Runs async with progress, and the result lands as a normal CRDT edit: synced to everyone and undoable.
+
+Good to have
+
+G1 Export to PNG, SVG and PDF. Templates (retro, user journey).
+
+G2 Smooth panning at 2,000 objects.
+
+Bonus
+Voice to sticky notes. An AI "critique my system design" that leaves comments. Realtime scaled across 2 server instances (Redis pub/sub).
+
+Evaluation checklist
+Area	What we look for	Points
+Auth and permissions	Roles enforced server-side	10
+Canvas	Features complete and reliable	15
+Realtime sync and presence	Our test: 6 browsers editing at once, no lost edits	20
+Offline, reconnect, history	Offline edits merge, restore works	12
+Performance	Load time and smoothness at 2,000 objects	8
+Comments	Threads, mentions, notifications	5
+AI facilitator	All 3 features, synced and undoable	20
+Engineering	Tests, deployment, docs	10
+Bonus	Any bonus feature, working live	+30
+Walkthrough will ask about: how your CRDT resolves a conflict, how snapshots and updates are stored, and how the AI edit stays undoable for everyone.
+
+
+Before you submit
+Repo is public and created after the brief unlocked
+No secrets in the repo or its history
+Live link works in an incognito window
+README.md: setup, .env.example, test logins, feature status, AI usage log
+ARCHITECTURE.md: diagram, data model, trade-offs
+Required endpoints and tool names kept exactly
