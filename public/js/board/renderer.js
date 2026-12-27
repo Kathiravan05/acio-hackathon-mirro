@@ -1,4 +1,23 @@
 // Mirro board module: HiDPI Canvas 2D renderer, viewport culling, ghosts, badges, and zoom/pan
+const wrappedTextCache = new WeakMap();
+const gridPatternCache = new Map();
+let viewportInteractingUntil = 0;
+let viewportSettleTimer = null;
+
+function markViewportInteracting(ms = 140) {
+  viewportInteractingUntil = performance.now() + ms;
+  clearTimeout(viewportSettleTimer);
+  viewportSettleTimer = setTimeout(() => {
+    viewportSettleTimer = null;
+    viewportInteractingUntil = 0;
+    scheduleRender();
+  }, ms + 20);
+}
+
+function isViewportFastMode() {
+  return dragState?.mode === 'pan' || performance.now() < viewportInteractingUntil;
+}
+
 function scheduleRender() {
   if (rafPending) return;
   rafPending = true;
@@ -59,13 +78,40 @@ function buildCanvasFont(fontSize, fontFamily, isBold, isItalic) {
 }
 
 
+function getWrappedLines(text, maxW, fontSize, fontFamily, bold, italic, cacheObj) {
+  const key = `${text.length}:${fontSize}:${fontFamily}:${bold ? 1 : 0}:${italic ? 1 : 0}:${Math.round(maxW)}:${text}`;
+  if (cacheObj && typeof cacheObj === 'object') {
+    const cached = wrappedTextCache.get(cacheObj);
+    if (cached && cached.key === key) return cached.lines;
+  }
+  const lines = [];
+  for (const para of text.split('\n')) {
+    const words = para.split(/\s+/);
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width > maxW && current) {
+        lines.push(current);
+        current = word;
+      } else {
+        current = candidate;
+      }
+    }
+    lines.push(current);
+  }
+  if (cacheObj && typeof cacheObj === 'object') {
+    wrappedTextCache.set(cacheObj, { key, lines });
+  }
+  return lines;
+}
+
 function wrapAndDrawText(
   text,
   x,
   y,
   maxW,
   maxH,
-  { fontSize = 14, color = '#0F172A', align = 'left', valign = 'top', bold = false, italic = false, fontFamily = 'sans' } = {},
+  { fontSize = 14, color = '#0F172A', align = 'left', valign = 'top', bold = false, italic = false, fontFamily = 'sans', cacheObj = null } = {},
 ) {
   const raw = String(text || '');
   if (!raw || maxW <= 8 || maxH <= 8) return;
@@ -81,21 +127,7 @@ function wrapAndDrawText(
   ctx.textBaseline = 'top';
 
   const lineHeight = fontSize * 1.4;
-  const lines = [];
-  for (const para of raw.split('\n')) {
-    const words = para.split(/\s+/);
-    let current = '';
-    for (const word of words) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (ctx.measureText(candidate).width > maxW && current) {
-        lines.push(current);
-        current = word;
-      } else {
-        current = candidate;
-      }
-    }
-    lines.push(current);
-  }
+  const lines = getWrappedLines(raw, maxW, fontSize, fontFamily, bold, italic, cacheObj);
 
   const totalH = lines.length * lineHeight;
   let startY = y;
@@ -114,25 +146,36 @@ function wrapAndDrawText(
   ctx.restore();
 }
 
+function getGridPattern(dotColor) {
+  if (gridPatternCache.has(dotColor)) return gridPatternCache.get(dotColor);
+  const tile = document.createElement('canvas');
+  tile.width = 28;
+  tile.height = 28;
+  const tctx = tile.getContext('2d');
+  if (!tctx) return null;
+  tctx.fillStyle = dotColor;
+  tctx.beginPath();
+  tctx.arc(1.5, 1.5, 1.15, 0, Math.PI * 2);
+  tctx.fill();
+  const pat = ctx.createPattern(tile, 'repeat');
+  if (pat) gridPatternCache.set(dotColor, pat);
+  return pat;
+}
+
 function drawGrid(viewW, viewH) {
   const step = 28;
-  if (step * zoom < 10) return; // Skip tiny dots when zoomed way out
-  const left = -panX / zoom;
-  const top = -panY / zoom;
-  const right = left + viewW / zoom;
-  const bottom = top + viewH / zoom;
-
-  const startX = Math.floor(left / step) * step;
-  const startY = Math.floor(top / step) * step;
-  ctx.fillStyle = isDarkColor(boardBgColor) ? 'rgba(226, 232, 240, 0.22)' : '#cbd5e1';
-  const r = Math.max(0.8, 1.1 / zoom);
-  for (let gx = startX; gx <= right; gx += step) {
-    for (let gy = startY; gy <= bottom; gy += step) {
-      ctx.beginPath();
-      ctx.arc(gx, gy, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
+  if (step * zoom < 11) return; // Skip tiny dots when zoomed way out
+  const dotColor = isDarkColor(boardBgColor) ? 'rgba(226, 232, 240, 0.22)' : '#cbd5e1';
+  const pattern = getGridPattern(dotColor);
+  if (!pattern) return;
+  const left = Math.floor(-panX / zoom / step) * step - step;
+  const top = Math.floor(-panY / zoom / step) * step - step;
+  const width = Math.ceil(viewW / zoom) + step * 3;
+  const height = Math.ceil(viewH / zoom) + step * 3;
+  ctx.save();
+  ctx.fillStyle = pattern;
+  ctx.fillRect(left, top, width, height);
+  ctx.restore();
 }
 
 function drawHalfCirclePath(x, y, w, h) {
@@ -141,7 +184,7 @@ function drawHalfCirclePath(x, y, w, h) {
   ctx.closePath();
 }
 
-function drawObject(obj) {
+function drawObject(obj, opts) {
   const { x, y, w, h, type, text, color } = obj;
   const rot = type === 'connector' ? 0 : normalizeRotation(obj.rotation);
   const textColor = getEffectiveTextColor(obj);
@@ -152,6 +195,10 @@ function drawObject(obj) {
   const flipX = Boolean(obj.flipX);
   const flipY = Boolean(obj.flipY);
   const bgColor = obj.bgColor || '';
+  const fastMode = Boolean(opts?.fast);
+  const viewZoom = Number.isFinite(opts?.zoom) ? opts.zoom : 1;
+  const drawText = !opts?.skipText && fontSize * viewZoom >= 4.2 && h * viewZoom >= 14;
+  const tinyShape = !opts?.isExport && (w * viewZoom < 16 || h * viewZoom < 16);
 
   if (type === 'connector') {
     const x1 = x;
@@ -215,12 +262,16 @@ function drawObject(obj) {
       : 'rgba(241, 245, 249, 0.55)';
     ctx.strokeStyle = getStrokeFor(color);
     ctx.lineWidth = 1.5;
-    ctx.setLineDash([7, 5]);
-    drawRoundedRect(x, y, w, h, 10);
-    ctx.fill();
-    ctx.stroke();
-    ctx.setLineDash([]);
-    if (editingId !== obj.id) {
+    if (!tinyShape) {
+      ctx.setLineDash([7, 5]);
+      drawRoundedRect(x, y, w, h, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.fillRect(x, y, w, h);
+    }
+    if (editingId !== obj.id && drawText) {
       ctx.fillStyle = textColor;
       ctx.font = buildCanvasFont(fontSize, fontFamily, isBold, isItalic);
       ctx.textAlign = 'left';
@@ -232,50 +283,80 @@ function drawObject(obj) {
   }
 
   if (type === 'sticky') {
-    ctx.save();
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 3;
-    ctx.fillStyle = color || '#FEF08A';
-    drawRoundedRect(x, y, w, h, 8);
-    ctx.fill();
-    ctx.restore();
+    if (tinyShape) {
+      ctx.fillStyle = color || '#FEF08A';
+      ctx.fillRect(x, y, w, h);
+      ctx.restore();
+      return;
+    }
+    if (fastMode) {
+      // Zero-cost offset shadow during panning/zooming or dense 2,000-object frames
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.08)';
+      drawRoundedRect(x + 2, y + 4, w, h, 8);
+      ctx.fill();
+    } else {
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      ctx.fillStyle = color || '#FEF08A';
+      drawRoundedRect(x, y, w, h, 8);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (fastMode) {
+      ctx.fillStyle = color || '#FEF08A';
+      drawRoundedRect(x, y, w, h, 8);
+      ctx.fill();
+    }
 
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.12)';
     ctx.lineWidth = 1;
     drawRoundedRect(x, y, w, h, 8);
     ctx.stroke();
 
-    wrapAndDrawText(text || '', x + 14, y + 14, w - 28, h - 28, {
-      fontSize,
-      color: textColor,
-      align: getEffectiveTextAlign(obj),
-      valign: getEffectiveTextVAlign(obj),
-      bold: isBold,
-      italic: isItalic,
-      fontFamily,
-    });
+    if (drawText) {
+      wrapAndDrawText(text || '', x + 14, y + 14, w - 28, h - 28, {
+        fontSize,
+        color: textColor,
+        align: getEffectiveTextAlign(obj),
+        valign: getEffectiveTextVAlign(obj),
+        bold: isBold,
+        italic: isItalic,
+        fontFamily,
+        cacheObj: obj,
+      });
+    }
     ctx.restore();
     return;
   }
 
   if (type === 'rect') {
     ctx.fillStyle = color || '#BFDBFE';
+    if (tinyShape) {
+      ctx.fillRect(x, y, w, h);
+      ctx.restore();
+      return;
+    }
     ctx.strokeStyle = getStrokeFor(color);
     ctx.lineWidth = 2;
     drawRoundedRect(x, y, w, h, 8);
     ctx.fill();
     ctx.stroke();
 
-    wrapAndDrawText(text || '', x + 12, y + 12, w - 24, h - 24, {
-      fontSize,
-      color: textColor,
-      align: getEffectiveTextAlign(obj),
-      valign: getEffectiveTextVAlign(obj),
-      bold: isBold,
-      italic: isItalic,
-      fontFamily,
-    });
+    if (drawText) {
+      wrapAndDrawText(text || '', x + 12, y + 12, w - 24, h - 24, {
+        fontSize,
+        color: textColor,
+        align: getEffectiveTextAlign(obj),
+        valign: getEffectiveTextVAlign(obj),
+        bold: isBold,
+        italic: isItalic,
+        fontFamily,
+        cacheObj: obj,
+      });
+    }
     ctx.restore();
     return;
   }
@@ -287,17 +368,20 @@ function drawObject(obj) {
     ctx.beginPath();
     ctx.ellipse(cx, cy, Math.max(1, w / 2), Math.max(1, h / 2), 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
+    if (!tinyShape) ctx.stroke();
 
-    wrapAndDrawText(text || '', x + w * 0.16, y + h * 0.16, w * 0.68, h * 0.68, {
-      fontSize,
-      color: textColor,
-      align: getEffectiveTextAlign(obj),
-      valign: getEffectiveTextVAlign(obj),
-      bold: isBold,
-      italic: isItalic,
-      fontFamily,
-    });
+    if (drawText) {
+      wrapAndDrawText(text || '', x + w * 0.16, y + h * 0.16, w * 0.68, h * 0.68, {
+        fontSize,
+        color: textColor,
+        align: getEffectiveTextAlign(obj),
+        valign: getEffectiveTextVAlign(obj),
+        bold: isBold,
+        italic: isItalic,
+        fontFamily,
+        cacheObj: obj,
+      });
+    }
     ctx.restore();
     return;
   }
@@ -308,17 +392,20 @@ function drawObject(obj) {
     ctx.lineWidth = 2;
     drawHalfCirclePath(x, y, w, h);
     ctx.fill();
-    ctx.stroke();
+    if (!tinyShape) ctx.stroke();
 
-    wrapAndDrawText(text || '', x + w * 0.16, y + h * 0.34, w * 0.68, h * 0.58, {
-      fontSize,
-      color: textColor,
-      align: getEffectiveTextAlign(obj),
-      valign: getEffectiveTextVAlign(obj),
-      bold: isBold,
-      italic: isItalic,
-      fontFamily,
-    });
+    if (drawText) {
+      wrapAndDrawText(text || '', x + w * 0.16, y + h * 0.34, w * 0.68, h * 0.58, {
+        fontSize,
+        color: textColor,
+        align: getEffectiveTextAlign(obj),
+        valign: getEffectiveTextVAlign(obj),
+        bold: isBold,
+        italic: isItalic,
+        fontFamily,
+        cacheObj: obj,
+      });
+    }
     ctx.restore();
     return;
   }
@@ -326,18 +413,24 @@ function drawObject(obj) {
   if (type === 'text') {
     if (bgColor) {
       ctx.fillStyle = bgColor;
-      drawRoundedRect(x, y, w, h, 8);
-      ctx.fill();
+      if (tinyShape) ctx.fillRect(x, y, w, h);
+      else {
+        drawRoundedRect(x, y, w, h, 8);
+        ctx.fill();
+      }
     }
-    wrapAndDrawText(text || 'Text', x + 8, y + 6, w - 16, h - 12, {
-      fontSize,
-      color: textColor,
-      align: getEffectiveTextAlign(obj),
-      valign: getEffectiveTextVAlign(obj),
-      bold: isBold,
-      italic: isItalic,
-      fontFamily,
-    });
+    if (drawText) {
+      wrapAndDrawText(text || 'Text', x + 8, y + 6, w - 16, h - 12, {
+        fontSize,
+        color: textColor,
+        align: getEffectiveTextAlign(obj),
+        valign: getEffectiveTextVAlign(obj),
+        bold: isBold,
+        italic: isItalic,
+        fontFamily,
+        cacheObj: obj,
+      });
+    }
   }
   ctx.restore();
 }
@@ -464,12 +557,32 @@ function render() {
       })
     : objects;
 
+  const fastViewport = isViewportFastMode();
   const frames = [];
   const shapes = [];
   const connectors = [];
-  for (const obj of displayObjects) {
-    const b = getBounds(obj);
-    if (b.maxX < cullMinX || b.minX > cullMaxX || b.maxY < cullMinY || b.minY > cullMaxY) {
+  for (let i = 0; i < displayObjects.length; i += 1) {
+    const obj = displayObjects[i];
+    let minX;
+    let minY;
+    let maxX;
+    let maxY;
+    const rot = obj.type === 'connector' ? 0 : (obj.rotation || 0);
+    if (rot === 0) {
+      const ox = obj.x;
+      const oy = obj.y;
+      const ow = obj.w;
+      const oh = obj.h;
+      if (ow >= 0) { minX = ox; maxX = ox + ow; } else { minX = ox + ow; maxX = ox; }
+      if (oh >= 0) { minY = oy; maxY = oy + oh; } else { minY = oy + oh; maxY = oy; }
+    } else {
+      const b = getBounds(obj);
+      minX = b.minX;
+      minY = b.minY;
+      maxX = b.maxX;
+      maxY = b.maxY;
+    }
+    if (maxX < cullMinX || minX > cullMaxX || maxY < cullMinY || minY > cullMaxY) {
       continue;
     }
     if (obj.type === 'frame') frames.push(obj);
@@ -477,24 +590,31 @@ function render() {
     else shapes.push(obj);
   }
 
-  for (const obj of frames) drawObject(obj);
-  for (const obj of shapes) drawObject(obj);
-  for (const obj of connectors) drawObject(obj);
+  const visibleCount = frames.length + shapes.length + connectors.length;
+  const drawOpts = {
+    fast: fastViewport || zoom < 0.55 || visibleCount > 120,
+    zoom,
+    skipText: zoom < 0.28 && visibleCount > 350,
+  };
+
+  for (let i = 0; i < frames.length; i += 1) drawObject(frames[i], drawOpts);
+  for (let i = 0; i < shapes.length; i += 1) drawObject(shapes[i], drawOpts);
+  for (let i = 0; i < connectors.length; i += 1) drawObject(connectors[i], drawOpts);
 
   // Creation preview
   if (dragState?.mode === 'create' && dragState.preview) {
     ctx.save();
     ctx.globalAlpha = 0.72;
-    drawObject(dragState.preview);
+    drawObject(dragState.preview, { fast: false, zoom, isExport: false });
     ctx.restore();
   }
 
-  const hiddenGroups = objects.length >= 2 && objects.length <= 250 && dragState?.mode !== 'pan'
+  const hiddenGroups = objects.length >= 2 && objects.length <= 250 && !fastViewport
     ? getHiddenObjectGroupsLocal()
     : [];
   drawHiddenGhosts(hiddenGroups, cullMinX, cullMinY, cullMaxX, cullMaxY);
 
-  if (typeof drawRemoteSelections === 'function') {
+  if (typeof drawRemoteSelections === 'function' && visibleCount <= 500) {
     drawRemoteSelections(ctx, [...frames, ...shapes, ...connectors]);
   }
 
@@ -599,8 +719,9 @@ function drawCommentBadges(viewW, viewH) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
+  const objMap = objects.length > 200 ? new Map(objects.map((o) => [o.id, o])) : null;
   for (const [objId, info] of summary.byObject.entries()) {
-    const obj = findObj(objId);
+    const obj = objMap ? objMap.get(objId) : findObj(objId);
     if (!obj) continue;
     const b = getBounds(obj);
     const sx = b.maxX * zoom + panX - 10;
@@ -833,6 +954,7 @@ function zoomAt(nextZoom, clientX, clientY) {
   zoomResetBtn.textContent = `${Math.round(zoom * 100)}%`;
   if (stackPopoverState) closeStackPopover();
   if (editingId) positionInlineEditor();
+  markViewportInteracting();
   scheduleRender();
 }
 

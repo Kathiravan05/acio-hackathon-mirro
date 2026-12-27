@@ -14,6 +14,13 @@ const history = {
     fallbackHistory.push(action);
   },
   async undo() {
+    const hasLocalUndo = typeof realtimeSync !== 'undefined' && realtimeSync.isActive()
+      ? Boolean(realtimeSync.getUndoState?.().canUndo)
+      : false;
+    if (typeof aiFacilitatorCtrl !== 'undefined' && aiFacilitatorCtrl) {
+      const undoneAi = await aiFacilitatorCtrl.tryUndoLatestAi(hasLocalUndo);
+      if (undoneAi) return;
+    }
     if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
       realtimeSync.undo();
       return;
@@ -22,8 +29,17 @@ const history = {
   },
   async redo() {
     if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
+      const localRedo = realtimeSync.getUndoState?.().canRedo;
+      if (!localRedo && typeof aiFacilitatorCtrl !== 'undefined' && aiFacilitatorCtrl) {
+        const redoneAi = await aiFacilitatorCtrl.tryRedoLatestAi();
+        if (redoneAi) return;
+      }
       realtimeSync.redo();
       return;
+    }
+    if (typeof aiFacilitatorCtrl !== 'undefined' && aiFacilitatorCtrl) {
+      const redoneAi = await aiFacilitatorCtrl.tryRedoLatestAi();
+      if (redoneAi) return;
     }
     await fallbackHistory.redo();
   },
@@ -148,10 +164,15 @@ function startRealtimeBoard(board) {
     initialObjects: objects,
     onStatusChange: updateSyncStatusBadge,
     onUndoStateChange: ({ canUndo, canRedo }) => {
-      undoBtn.disabled = !canEdit || !canUndo;
-      redoBtn.disabled = !canEdit || !canRedo;
+      const aiUndo = typeof aiFacilitatorCtrl !== 'undefined' && aiFacilitatorCtrl ? aiFacilitatorCtrl.hasAnyUndoableAiJob() : false;
+      const aiRedo = typeof aiFacilitatorCtrl !== 'undefined' && aiFacilitatorCtrl ? aiFacilitatorCtrl.hasAnyRedoableAiJob() : false;
+      undoBtn.disabled = !canEdit || (!canUndo && !aiUndo);
+      redoBtn.disabled = !canEdit || (!canRedo && !aiRedo);
     },
     onStateApplied: (snapshot, meta) => {
+      if (meta?.local && typeof aiFacilitatorCtrl !== 'undefined' && aiFacilitatorCtrl) {
+        aiFacilitatorCtrl.noteLocalEdit();
+      }
       applyRealtimeSnapshot(snapshot, meta);
     },
     onPresenceMessage: (msg) => {
@@ -167,6 +188,11 @@ function startRealtimeBoard(board) {
     onCommentEvent: (msg) => {
       if (typeof handleBoardCommentEvent === 'function') {
         handleBoardCommentEvent(msg);
+      }
+    },
+    onAiEvent: (msg) => {
+      if (typeof handleBoardAiEvent === 'function') {
+        handleBoardAiEvent(msg);
       }
     },
     onNotification: (msg) => {

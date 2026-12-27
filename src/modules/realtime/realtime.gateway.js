@@ -6,9 +6,11 @@
  */
 import { WebSocketServer, WebSocket } from 'ws';
 import { hasBoardRole, makeId } from '../../utils/crypto.js';
+import { getRedisConfig } from '../../config/env.js';
 import { authenticateBoardSocket, authenticateUserSocket, parseBoardSocketPath } from './realtime.auth.js';
 import { defaultRoomManager } from './realtime.rooms.js';
 import { createPresenceTracker } from './realtime.presence.js';
+import { createRedisPubSub } from './realtime.pubsub.js';
 
 const HTTP_STATUS_TEXT = {
   401: 'Unauthorized',
@@ -57,6 +59,8 @@ export function attachRealtimeGateway(
     maxClientsPerBoard = 64,
     roomManager = defaultRoomManager,
     presenceTracker = createPresenceTracker(),
+    redisUrl = getRedisConfig().redisUrl,
+    redisChannelPrefix = getRedisConfig().channelPrefix,
   } = {},
 ) {
   const wss = new WebSocketServer({ noServer: true, maxPayload });
@@ -138,7 +142,7 @@ export function attachRealtimeGateway(
     }
   }
 
-  function broadcastToBoard(boardId, message, { excludeWs = null } = {}) {
+  function localBroadcastToBoard(boardId, message, { excludeWs = null } = {}) {
     const set = boardSockets.get(boardId);
     if (!set || set.size === 0) return 0;
     const encoded = typeof message === 'string' || Buffer.isBuffer(message) || message instanceof Uint8Array
@@ -153,7 +157,7 @@ export function attachRealtimeGateway(
     return sent;
   }
 
-  function handleAccessChange(boardId, userId, nextRole) {
+  function localHandleAccessChange(boardId, userId, nextRole) {
     const set = boardSockets.get(boardId);
     if (!set || set.size === 0 || !userId) return 0;
     const targets = [...set].filter((client) => client.clientMeta?.userId === userId);
@@ -187,7 +191,7 @@ export function attachRealtimeGateway(
       });
     }
     presenceTracker.updateRole(boardId, userId, nextRole);
-    broadcastToBoard(boardId, {
+    localBroadcastToBoard(boardId, {
       type: 'presence:role',
       userId,
       role: nextRole,
@@ -195,7 +199,7 @@ export function attachRealtimeGateway(
     return targets.length;
   }
 
-  function notifyUser(userId, message) {
+  function localNotifyUser(userId, message) {
     if (!userId || !message) return 0;
     const encoded = typeof message === 'string' ? message : JSON.stringify(message);
     let sent = 0;
@@ -216,6 +220,51 @@ export function attachRealtimeGateway(
       }
     }
     return sent;
+  }
+
+  const pubsub = createRedisPubSub({
+    redisUrl,
+    channelPrefix: redisChannelPrefix,
+    onMessage: (env) => {
+      const { kind, data } = env;
+      if (kind === 'board:event' && data?.boardId && data?.message) {
+        if (data.message.type === 'yjs:update' && data.message.update && typeof roomManager.applyRemotePubSubUpdate === 'function') {
+          roomManager.applyRemotePubSubUpdate(data.boardId, data.message.update);
+        }
+        localBroadcastToBoard(data.boardId, data.message);
+      } else if (kind === 'access:change' && data?.boardId && data?.userId) {
+        localHandleAccessChange(data.boardId, data.userId, data.nextRole ?? null);
+      } else if (kind === 'user:notify' && data?.userId && data?.message) {
+        localNotifyUser(data.userId, data.message);
+      }
+    },
+  });
+  if (pubsub.isEnabled()) {
+    pubsub.start().catch(() => null);
+  }
+
+  function broadcastToBoard(boardId, message, { excludeWs = null, publish = true } = {}) {
+    const sent = localBroadcastToBoard(boardId, message, { excludeWs });
+    if (publish && pubsub.isConnected() && message && typeof message === 'object') {
+      pubsub.publish('board:event', { boardId, message });
+    }
+    return sent;
+  }
+
+  function handleAccessChange(boardId, userId, nextRole) {
+    const count = localHandleAccessChange(boardId, userId, nextRole);
+    if (pubsub.isConnected()) {
+      pubsub.publish('access:change', { boardId, userId, nextRole: nextRole ?? null });
+    }
+    return count;
+  }
+
+  function notifyUser(userId, message) {
+    const count = localNotifyUser(userId, message);
+    if (pubsub.isConnected()) {
+      pubsub.publish('user:notify', { userId, message });
+    }
+    return count;
   }
 
   roomManager.setBroadcastHandler(broadcastToBoard);
@@ -599,6 +648,7 @@ export function attachRealtimeGateway(
       boards: stats,
       crdt: roomManager.getRoomStats(),
       presence: presenceTracker.getStats(),
+      pubsub: pubsub.getStats(),
     };
   }
 
@@ -616,11 +666,12 @@ export function attachRealtimeGateway(
     userSockets.clear();
     userBoardSockets.clear();
     presenceTracker.clear();
+    await pubsub.close().catch(() => null);
     await roomManager.shutdown();
     return new Promise((resolve) => {
       wss.close(() => resolve());
     });
   }
 
-  return { wss, roomManager, getRoomStats, getBoardSockets, broadcastToBoard, notifyUser, close };
+  return { wss, roomManager, pubsub, getRoomStats, getBoardSockets, broadcastToBoard, notifyUser, close };
 }

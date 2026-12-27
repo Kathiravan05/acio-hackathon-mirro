@@ -347,7 +347,7 @@ export function createRoomManager({
     metaMap.observe((ev, tr) => {
       room.cachedSyncState = null;
       const src = tr?.origin?.source;
-      if (src === 'db-seed' || src === 'rest-sync' || src === 'server-guard') return;
+      if (src === 'db-seed' || src === 'rest-sync' || src === 'server-guard' || src === 'redis-sync') return;
 
       const actorRole = tr?.origin?.role;
       const userId = tr?.origin?.userId || null;
@@ -722,6 +722,98 @@ export function createRoomManager({
   }
 
   /**
+   * Commits an AI facilitator edit (or undo/redo inverse op) as a single atomic Y.Doc CRDT transaction.
+   * Acquires the room even when no browser is connected, marks dirty SQL rows + incremental delta log,
+   * merges field-level updates without overwriting concurrent user text edits, and broadcasts live.
+   *
+   * @param {string} boardId
+   * @param {{ creates?: Array<object>, updates?: Array<object>, deleteIds?: Array<string>, userId?: string|null, jobId?: string|null }} mutation
+   * @returns {Promise<string|null>} Base64 CRDT update delta, or null when no changes occurred.
+   */
+  async function applyAiMutation(boardId, mutation) {
+    if (!mutation) return null;
+    const room = await acquireRoom(boardId);
+    const {
+      creates = [],
+      updates = [],
+      deleteIds = [],
+      userId = null,
+      jobId = null,
+    } = mutation;
+
+    let delta = null;
+    const capture = (u, origin) => {
+      if (origin?.source === 'ai-facilitator') {
+        delta = delta ? Y.mergeUpdates([delta, u]) : u;
+      }
+    };
+    room.ydoc.on('update', capture);
+    try {
+      room.ydoc.transact(() => {
+        const objectsMap = room.ydoc.getMap('objects');
+
+        if (Array.isArray(creates)) {
+          for (const rawObj of creates) {
+            const clean = sanitizeCrdtObject(boardId, rawObj?.id, rawObj);
+            if (!clean) continue;
+            let objMap = objectsMap.get(clean.id);
+            if (!(objMap instanceof Y.Map)) {
+              objMap = new Y.Map();
+              objectsMap.set(clean.id, objMap);
+            }
+            writeObjectToYMap(objMap, clean);
+            room.dirty.upserts.add(clean.id);
+            room.dirty.deletes.delete(clean.id);
+          }
+        }
+
+        if (Array.isArray(updates)) {
+          for (const patch of updates) {
+            const id = String(patch?.id || '').trim();
+            if (!id) continue;
+            const existing = objectsMap.get(id);
+            if (!(existing instanceof Y.Map)) continue;
+            const prev = existing.toJSON();
+            const merged = sanitizeCrdtObject(boardId, id, { ...prev, ...patch, id });
+            if (!merged) continue;
+            writeObjectToYMap(existing, merged);
+            room.dirty.upserts.add(id);
+            room.dirty.deletes.delete(id);
+          }
+        }
+
+        if (Array.isArray(deleteIds)) {
+          for (const delId of deleteIds) {
+            const id = String(delId || '').trim();
+            if (!id) continue;
+            if (objectsMap.has(id)) {
+              objectsMap.delete(id);
+              room.dirty.deletes.add(id);
+              room.dirty.upserts.delete(id);
+            }
+          }
+        }
+      }, { source: 'ai-facilitator', userId, jobId });
+    } finally {
+      room.ydoc.off('update', capture);
+    }
+
+    if (!delta || delta.length === 0) return null;
+    room.pendingUpdates.push(delta);
+    scheduleFlush(room);
+    const base64Delta = Buffer.from(delta).toString('base64');
+    if (defaultBroadcast && room.sockets.size > 0) {
+      defaultBroadcast(boardId, {
+        type: 'yjs:update',
+        update: base64Delta,
+        originUserId: 'ai',
+        aiJobId: jobId || undefined,
+      });
+    }
+    return base64Delta;
+  }
+
+  /**
    * Resets incremental compaction counters on an active room after an external snapshot/compaction.
    *
    * @param {string} boardId
@@ -831,6 +923,29 @@ export function createRoomManager({
     return true;
   }
 
+  /**
+   * Merges a CRDT delta arriving from another server instance via Redis pub/sub.
+   * Uses origin `'redis-sync'` so this instance updates in-memory state and notifies
+   * local sockets without double-writing MySQL or re-publishing to Redis.
+   *
+   * @param {string} boardId
+   * @param {string} base64Update
+   * @returns {boolean} True when applied to an active local room.
+   */
+  function applyRemotePubSubUpdate(boardId, base64Update) {
+    const room = rooms.get(boardId);
+    if (!room || typeof base64Update !== 'string' || !base64Update) return false;
+    try {
+      const bytes = Buffer.from(base64Update, 'base64');
+      if (bytes.length === 0 || bytes.length > MAX_UPDATE_BYTES) return false;
+      Y.applyUpdate(room.ydoc, new Uint8Array(bytes), { source: 'redis-sync' });
+      room.cachedSyncState = null;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function getRoomStats() {
     const boards = {};
     let totalConnections = 0;
@@ -891,6 +1006,8 @@ export function createRoomManager({
     getEncodedSyncState,
     applyClientUpdate,
     applyRestMutation,
+    applyAiMutation,
+    applyRemotePubSubUpdate,
     markRoomCompacted,
     replaceRoomState,
     broadcastSyncDelta,

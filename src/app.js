@@ -18,9 +18,11 @@ import historyRoutes from './modules/history/history.routes.js';
 import commentRoutes from './modules/comments/comment.routes.js';
 import notificationRoutes from './modules/notifications/notification.routes.js';
 import evalRoutes from './modules/eval/eval.routes.js';
+import aiRoutes from './modules/ai/ai.routes.js';
 
 const app = express();
 
+app.post('/api/boards/:boardId/ai/voice', express.json({ limit: '8mb' }));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(PUBLIC_DIR));
 
@@ -45,6 +47,7 @@ app.use(historyRoutes);
 app.use(commentRoutes);
 app.use(notificationRoutes);
 app.use(evalRoutes);
+app.use(aiRoutes);
 
 // Global error handler (must remain last)
 app.use(errorMiddleware);

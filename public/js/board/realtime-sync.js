@@ -605,6 +605,11 @@ function createRealtimeSyncClient(options = {}) {
         return;
       }
 
+      if (msg.type.startsWith('ai:') && typeof config?.onAiEvent === 'function') {
+        config.onAiEvent(msg);
+        return;
+      }
+
       if (msg.type.startsWith('notification:') && typeof config?.onNotification === 'function') {
         config.onNotification(msg);
       }

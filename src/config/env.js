@@ -46,3 +46,33 @@ export const USER_COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED
 export function isEvalHooksEnabled() {
   return process.env.ENABLE_EVAL_HOOKS === 'true';
 }
+
+/**
+ * Returns server-side Gemini AI configuration read dynamically from process.env.
+ * Never exposes the API key to client responses.
+ *
+ * @returns {{ apiKey: string, model: string, maxObjectsInPrompt: number }}
+ */
+export function getAiConfig() {
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const model = String(process.env.AI_MODEL || 'gemini-helium').trim() || 'gemini-helium';
+  const maxObjects = Number(process.env.AI_MAX_OBJECTS || 250);
+  return {
+    apiKey,
+    model,
+    maxObjectsInPrompt: Number.isFinite(maxObjects) && maxObjects > 10 ? Math.min(500, Math.round(maxObjects)) : 250,
+  };
+}
+
+/**
+ * Returns optional Redis pub/sub configuration for multi-instance realtime scaling.
+ * When REDIS_URL is unset, the gateway runs cleanly in single-instance mode.
+ *
+ * @returns {{ redisUrl: string, channelPrefix: string }}
+ */
+export function getRedisConfig() {
+  const redisUrl = String(process.env.REDIS_URL || '').trim();
+  const channelPrefix = String(process.env.REDIS_CHANNEL_PREFIX || 'mirro:rt').trim() || 'mirro:rt';
+  return { redisUrl, channelPrefix };
+}
+

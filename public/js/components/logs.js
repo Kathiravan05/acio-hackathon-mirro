@@ -42,6 +42,7 @@ function getActionBadge(action) {
     object: { label: 'Note', color: '#d97706' },
     member: { label: 'Member', color: '#059669' },
     share: { label: 'Share', color: '#7c3aed' },
+    ai: { label: 'AI', color: '#2563eb' },
   };
   return map[prefix] || { label: 'Event', color: '#64748b' };
 }

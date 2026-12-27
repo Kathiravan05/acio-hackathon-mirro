@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mirro — Your Boards</title>
+  <title>Mirro — Boards</title>
   <link rel="stylesheet" href="/css/base/style.css" />
   <link rel="stylesheet" href="/css/pages/dashboard.css" />
   <link rel="stylesheet" href="/css/board/comments-notifications.css" />
@@ -19,56 +19,87 @@
     <div class="hub-user">
       <span id="userName" class="hub-user-name"></span>
       <div class="notif-wrap">
-        <button type="button" id="notifBtn" class="btn-outline notif-btn" title="Notifications" aria-label="Notifications">
-          <span aria-hidden="true">🔔</span><span id="notifBadge" class="notif-badge" hidden></span>
+        <button type="button" id="notifBtn" class="hub-icon-btn notif-btn" title="Notifications" aria-label="Notifications">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+          <span id="notifBadge" class="notif-badge" hidden></span>
         </button>
         <div id="notifPopover" class="notif-popover" hidden role="dialog" aria-label="Notifications"></div>
       </div>
-      <button type="button" id="myActivityBtn" class="btn-outline">My Activity</button>
-      <button type="button" id="logoutBtn" class="btn-outline">Sign Out</button>
+      <button type="button" id="myActivityBtn" class="btn-ghost">Activity</button>
+      <button type="button" id="logoutBtn" class="btn-ghost">Sign out</button>
     </div>
   </header>
 
   <main class="hub-main">
-    <section class="hub-hero">
-      <div>
-        <h1 class="hub-title">Your Boards</h1>
-        <p class="hub-subtitle">Create a blank canvas or start from a template stored in MySQL.</p>
-      </div>
-      <button type="button" id="createBoardBtn" class="btn-primary">+ New Blank Board</button>
-    </section>
-
-    <section class="hub-section">
-      <h2 class="section-title">Start from a Template</h2>
-      <div id="templatesGrid" class="hub-grid">
-        <div class="hub-empty">Loading templates...</div>
-      </div>
-    </section>
-
-    <section class="hub-section">
-      <div class="section-header">
-        <h2 class="section-title">Workspaces</h2>
-        <div id="workspaceOwnerActions" class="ws-owner-actions">
-          <button type="button" id="renameWorkspaceBtn" class="btn-ghost" hidden>Rename</button>
-          <button type="button" id="deleteWorkspaceBtn" class="btn-danger-ghost" hidden>Delete</button>
-          <button type="button" id="newWorkspaceBtn" class="btn-outline">+ New Workspace</button>
+    <div class="hub-header-row">
+      <div class="hub-title-group">
+        <h1 class="hub-title">Boards</h1>
+        <div class="hub-view-tabs" role="tablist" aria-label="Dashboard sections">
+          <button type="button" id="tabBoardsBtn" class="hub-seg-btn active" role="tab" aria-selected="true" aria-controls="boardsPanel">
+            My Boards <span id="boardCount" class="hub-tab-count">0</span>
+          </button>
+          <button type="button" id="tabTemplatesBtn" class="hub-seg-btn" role="tab" aria-selected="false" aria-controls="templatesPanel">
+            Templates <span id="templateCount" class="hub-tab-count">0</span>
+          </button>
         </div>
       </div>
-      <div id="workspacesBar" class="ws-bar"></div>
-    </section>
+      <button type="button" id="createBoardBtn" class="btn-primary">+ New board</button>
+    </div>
 
-    <section class="hub-section">
-      <div class="section-header">
-        <h2 class="section-title"><span id="boardsHeading">All Boards</span> (<span id="boardCount">0</span>)</h2>
-        <input
-          type="search"
-          id="searchInput"
-          class="form-input hub-search"
-          placeholder="Filter boards..."
-        />
+    <section id="boardsPanel" class="hub-panel" role="tabpanel" aria-labelledby="tabBoardsBtn">
+      <div class="hub-toolbar">
+        <div class="hub-toolbar-left">
+          <span id="boardsHeading" class="sr-only">All Boards</span>
+          <div id="workspacesBar" class="ws-bar" role="tablist" aria-label="Workspaces"></div>
+          <div id="workspaceOwnerActions" class="ws-owner-actions">
+            <button type="button" id="renameWorkspaceBtn" class="btn-ghost hub-sm-btn" hidden>Rename</button>
+            <button type="button" id="deleteWorkspaceBtn" class="btn-danger-ghost hub-sm-btn" hidden>Delete</button>
+            <button type="button" id="newWorkspaceBtn" class="btn-ghost hub-sm-btn" title="Create workspace">+ Workspace</button>
+          </div>
+        </div>
+        <div class="hub-toolbar-right">
+          <input
+            type="search"
+            id="searchInput"
+            class="form-input hub-search"
+            placeholder="Search boards..."
+            aria-label="Search boards"
+          />
+          <div class="hub-layout-toggle" role="group" aria-label="Board layout">
+            <button type="button" id="viewGridBtn" class="hub-toggle-btn active" title="Grid view" aria-label="Grid view" aria-pressed="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1"/>
+                <rect x="14" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/>
+                <rect x="14" y="14" width="7" height="7" rx="1"/>
+              </svg>
+            </button>
+            <button type="button" id="viewListBtn" class="hub-toggle-btn" title="List view" aria-label="List view" aria-pressed="false">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6"/>
+                <line x1="8" y1="12" x2="21" y2="12"/>
+                <line x1="8" y1="18" x2="21" y2="18"/>
+                <circle cx="4" cy="6" r="1" fill="currentColor"/>
+                <circle cx="4" cy="12" r="1" fill="currentColor"/>
+                <circle cx="4" cy="18" r="1" fill="currentColor"/>
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
+
       <div id="boardsGrid" class="hub-grid">
         <div class="hub-empty">Loading boards...</div>
+      </div>
+    </section>
+
+    <section id="templatesPanel" class="hub-panel" role="tabpanel" aria-labelledby="tabTemplatesBtn" hidden>
+      <p class="hub-panel-lead">Pick a ready-made board layout to start in one click.</p>
+      <div id="templatesGrid" class="hub-templates-grid">
+        <div class="hub-empty">Loading templates...</div>
       </div>
     </section>
   </main>

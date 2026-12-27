@@ -13,12 +13,22 @@ const boardsHeading = document.getElementById('boardsHeading');
 const templatesGrid = document.getElementById('templatesGrid');
 const boardsGrid = document.getElementById('boardsGrid');
 const boardCountEl = document.getElementById('boardCount');
+const templateCountEl = document.getElementById('templateCount');
+const tabBoardsBtn = document.getElementById('tabBoardsBtn');
+const tabTemplatesBtn = document.getElementById('tabTemplatesBtn');
+const boardsPanel = document.getElementById('boardsPanel');
+const templatesPanel = document.getElementById('templatesPanel');
+const viewGridBtn = document.getElementById('viewGridBtn');
+const viewListBtn = document.getElementById('viewListBtn');
 const searchInput = document.getElementById('searchInput');
 const toastEl = document.getElementById('toast');
 
 let allWorkspaces = [];
 let allBoards = [];
 let activeFilter = sessionStorage.getItem('mirro_workspace') || 'all'; // 'all' | 'shared' | workspaceId
+let activeViewTab = sessionStorage.getItem('mirro_hub_tab') === 'templates' ? 'templates' : 'boards';
+let boardLayout = localStorage.getItem('mirro_board_layout') === 'list' ? 'list' : 'grid';
+let openCardMenuEl = null;
 let currentUserName = '';
 let creating = false;
 let toastTimer = null;
@@ -212,6 +222,46 @@ function setActiveFilter(next) {
   renderBoards();
 }
 
+function closeOpenCardMenu() {
+  if (!openCardMenuEl) return;
+  openCardMenuEl.hidden = true;
+  const btn = openCardMenuEl.parentElement?.querySelector('.board-menu-btn');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+  openCardMenuEl = null;
+}
+
+function setHubTab(tab) {
+  activeViewTab = tab === 'templates' ? 'templates' : 'boards';
+  sessionStorage.setItem('mirro_hub_tab', activeViewTab);
+  closeOpenCardMenu();
+  const isBoards = activeViewTab === 'boards';
+  if (tabBoardsBtn) {
+    tabBoardsBtn.classList.toggle('active', isBoards);
+    tabBoardsBtn.setAttribute('aria-selected', String(isBoards));
+  }
+  if (tabTemplatesBtn) {
+    tabTemplatesBtn.classList.toggle('active', !isBoards);
+    tabTemplatesBtn.setAttribute('aria-selected', String(!isBoards));
+  }
+  if (boardsPanel) boardsPanel.hidden = !isBoards;
+  if (templatesPanel) templatesPanel.hidden = isBoards;
+}
+
+function setBoardLayout(nextLayout) {
+  boardLayout = nextLayout === 'list' ? 'list' : 'grid';
+  localStorage.setItem('mirro_board_layout', boardLayout);
+  const isList = boardLayout === 'list';
+  boardsGrid.classList.toggle('list-view', isList);
+  if (viewGridBtn) {
+    viewGridBtn.classList.toggle('active', !isList);
+    viewGridBtn.setAttribute('aria-pressed', String(!isList));
+  }
+  if (viewListBtn) {
+    viewListBtn.classList.toggle('active', isList);
+    viewListBtn.setAttribute('aria-pressed', String(isList));
+  }
+}
+
 function renderWorkspaces() {
   if (activeFilter !== 'all' && activeFilter !== 'shared' && !getActiveWorkspace()) {
     activeFilter = 'all';
@@ -237,7 +287,7 @@ function renderWorkspaces() {
     return btn;
   };
 
-  workspacesBar.appendChild(makeTab('all', 'All Boards', allBoards.length));
+  workspacesBar.appendChild(makeTab('all', 'All', allBoards.length));
 
   for (const ws of allWorkspaces) {
     const count = allBoards.filter((b) => b.workspaceId === ws.id).length;
@@ -245,7 +295,7 @@ function renderWorkspaces() {
   }
 
   const sharedCount = allBoards.filter((b) => b.role !== 'owner').length;
-  workspacesBar.appendChild(makeTab('shared', 'Shared with me', sharedCount));
+  workspacesBar.appendChild(makeTab('shared', 'Shared', sharedCount));
 
   const activeWs = getActiveWorkspace();
   const canManageWs = Boolean(activeWs && activeWs.role === 'owner');
@@ -278,23 +328,25 @@ async function createBoard(name, templateId = null, isNewBlank = false) {
 }
 
 function renderTemplates(templates) {
+  const list = Array.isArray(templates) ? templates : [];
+  if (templateCountEl) templateCountEl.textContent = String(list.length);
   templatesGrid.innerHTML = '';
-  if (!templates || templates.length === 0) {
+  if (list.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'hub-empty';
-    empty.textContent = 'No active templates found in MySQL yet.';
+    empty.textContent = 'No templates available yet.';
     templatesGrid.appendChild(empty);
     return;
   }
 
-  for (const tpl of templates) {
+  for (const tpl of list) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'hub-card template-card';
 
     const top = document.createElement('div');
     const cat = document.createElement('div');
-    cat.className = 'card-meta';
+    cat.className = 'card-kicker';
     cat.textContent = tpl.category || 'Template';
 
     const title = document.createElement('h3');
@@ -320,7 +372,13 @@ function renderTemplates(templates) {
   }
 }
 
+function formatCompactDate(ts) {
+  if (!ts) return '';
+  return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 function renderBoards() {
+  closeOpenCardMenu();
   const query = searchInput.value.trim().toLowerCase();
   const activeWs = getActiveWorkspace();
 
@@ -345,10 +403,10 @@ function renderBoards() {
     const empty = document.createElement('div');
     empty.className = 'hub-empty';
     empty.textContent = query
-      ? 'No boards match your filter.'
+      ? 'No boards match your search.'
       : activeFilter === 'shared'
         ? 'No boards have been shared with you yet.'
-        : 'No boards in this workspace yet. Create a blank board or pick a template above.';
+        : 'No boards here yet. Click + New board or pick a template.';
     boardsGrid.appendChild(empty);
     return;
   }
@@ -358,52 +416,65 @@ function renderBoards() {
     card.className = 'hub-card';
 
     const top = document.createElement('div');
+    top.className = 'board-card-top';
+
+    const link = document.createElement('a');
+    link.href = `/board/${encodeURIComponent(board.id)}`;
+    link.className = 'board-card-link';
+
     const title = document.createElement('h3');
     title.className = 'card-title';
     title.textContent = board.name;
+    title.title = board.name;
+
+    const count = Number(board.objectCount || 0);
+    const metaParts = [board.role, `${count} ${count === 1 ? 'item' : 'items'}`];
+    if (activeFilter === 'all' && board.workspaceName) {
+      metaParts.push(board.workspaceName);
+    }
+    const dateLabel = formatCompactDate(board.updatedAt);
+    if (dateLabel) metaParts.push(dateLabel);
 
     const meta = document.createElement('div');
     meta.className = 'card-meta';
-    meta.style.marginTop = '8px';
-    const count = Number(board.objectCount || 0);
-    meta.textContent = `${board.role} · ${count} ${count === 1 ? 'note' : 'notes'}`;
-    top.append(title, meta);
+    meta.textContent = metaParts.join(' · ');
+
+    link.append(title, meta);
 
     if (board.role !== 'owner' && board.sharedByName) {
       const sharedMeta = document.createElement('div');
-      sharedMeta.className = 'shared-by-meta';
+      sharedMeta.className = 'card-meta-sub';
       sharedMeta.textContent = `Shared by ${board.sharedByName}`;
-      if (board.sharedByEmail) {
-        sharedMeta.title = board.sharedByEmail;
-      }
-      top.appendChild(sharedMeta);
+      if (board.sharedByEmail) sharedMeta.title = board.sharedByEmail;
+      link.appendChild(sharedMeta);
     }
 
-    if (activeFilter === 'all' && board.workspaceName) {
-      const wsTag = document.createElement('span');
-      wsTag.className = 'ws-badge';
-      wsTag.textContent = board.workspaceName;
-      top.appendChild(wsTag);
-    }
-
-    const footer = document.createElement('div');
-    footer.className = 'card-footer';
-
-    const updated = document.createElement('span');
-    updated.className = 'card-meta';
-    updated.textContent = board.updatedAt
-      ? `Updated ${new Date(board.updatedAt).toLocaleDateString()}`
-      : '';
-
-    const actions = document.createElement('div');
-    actions.className = 'card-actions';
+    top.appendChild(link);
 
     if (board.role === 'owner') {
+      const menuWrap = document.createElement('div');
+      menuWrap.className = 'board-menu-wrap';
+
+      const menuBtn = document.createElement('button');
+      menuBtn.type = 'button';
+      menuBtn.className = 'board-menu-btn';
+      menuBtn.title = 'Board actions';
+      menuBtn.setAttribute('aria-label', `Actions for ${board.name}`);
+      menuBtn.setAttribute('aria-expanded', 'false');
+      menuBtn.textContent = '⋯';
+
+      const popover = document.createElement('div');
+      popover.className = 'board-menu-popover';
+      popover.hidden = true;
+      popover.setAttribute('role', 'menu');
+
       const renameBtn = document.createElement('button');
       renameBtn.type = 'button';
-      renameBtn.className = 'btn-ghost';
+      renameBtn.className = 'board-menu-item';
+      renameBtn.setAttribute('role', 'menuitem');
       renameBtn.textContent = 'Rename';
       renameBtn.addEventListener('click', async () => {
+        closeOpenCardMenu();
         const nextName = await renameDialog(board.name);
         if (!nextName || nextName === board.name) return;
 
@@ -420,14 +491,16 @@ function renderBoards() {
           showToast(err.message || 'Could not rename board');
         }
       });
-      actions.appendChild(renameBtn);
+      popover.appendChild(renameBtn);
 
       if (allWorkspaces.length > 1) {
         const moveBtn = document.createElement('button');
         moveBtn.type = 'button';
-        moveBtn.className = 'btn-ghost';
-        moveBtn.textContent = 'Move';
+        moveBtn.className = 'board-menu-item';
+        moveBtn.setAttribute('role', 'menuitem');
+        moveBtn.textContent = 'Move to workspace';
         moveBtn.addEventListener('click', async () => {
+          closeOpenCardMenu();
           const targetWsId = await moveBoardDialog(board);
           if (!targetWsId || targetWsId === board.workspaceId) return;
 
@@ -448,14 +521,16 @@ function renderBoards() {
             showToast(err.message || 'Could not move board');
           }
         });
-        actions.appendChild(moveBtn);
+        popover.appendChild(moveBtn);
       }
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
-      delBtn.className = 'btn-danger-ghost';
+      delBtn.className = 'board-menu-item danger';
+      delBtn.setAttribute('role', 'menuitem');
       delBtn.textContent = 'Delete';
       delBtn.addEventListener('click', async () => {
+        closeOpenCardMenu();
         const ok = await confirmDialog({
           title: `Delete "${board.name}"?`,
           message: 'This permanently deletes the board and all its sticky notes.',
@@ -473,24 +548,44 @@ function renderBoards() {
           showToast(err.message || 'Could not delete board');
         }
       });
-      actions.appendChild(delBtn);
+      popover.appendChild(delBtn);
+
+      menuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = popover.hidden;
+        closeOpenCardMenu();
+        if (willOpen) {
+          popover.hidden = false;
+          menuBtn.setAttribute('aria-expanded', 'true');
+          openCardMenuEl = popover;
+        }
+      });
+
+      menuWrap.append(menuBtn, popover);
+      top.appendChild(menuWrap);
     }
 
-    const openLink = document.createElement('a');
-    openLink.href = `/board/${encodeURIComponent(board.id)}`;
-    openLink.className = 'card-link';
-    openLink.style.padding = '6px 10px';
-    openLink.textContent = 'Open →';
-    actions.appendChild(openLink);
-
-    footer.append(updated, actions);
-    card.append(top, footer);
+    card.appendChild(top);
     boardsGrid.appendChild(card);
   }
 }
 
 createBoardBtn.addEventListener('click', () => {
   createBoard(formatUntitledBoardName(), null, true);
+});
+
+if (tabBoardsBtn) tabBoardsBtn.addEventListener('click', () => setHubTab('boards'));
+if (tabTemplatesBtn) tabTemplatesBtn.addEventListener('click', () => setHubTab('templates'));
+if (viewGridBtn) viewGridBtn.addEventListener('click', () => setBoardLayout('grid'));
+if (viewListBtn) viewListBtn.addEventListener('click', () => setBoardLayout('list'));
+
+document.addEventListener('click', (e) => {
+  if (openCardMenuEl && !openCardMenuEl.parentElement?.contains(e.target)) {
+    closeOpenCardMenu();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeOpenCardMenu();
 });
 
 newWorkspaceBtn.addEventListener('click', async () => {
@@ -607,7 +702,8 @@ async function refreshDashboardData() {
   try {
     const me = await api('/api/auth/me');
     currentUserName = me.user.name || me.user.email || '';
-    userNameEl.textContent = `${me.user.name} (${me.user.email})`;
+    userNameEl.textContent = me.user.name || me.user.email || '';
+    userNameEl.title = me.user.email || '';
     allWorkspaces = me.workspaces || [];
     allBoards = me.boards || [];
     renderWorkspaces();
@@ -729,9 +825,12 @@ async function init() {
     const me = await api('/api/auth/me');
     document.body.classList.remove('auth-pending');
     currentUserName = me.user.name || me.user.email || '';
-    userNameEl.textContent = `${me.user.name} (${me.user.email})`;
+    userNameEl.textContent = me.user.name || me.user.email || '';
+    userNameEl.title = me.user.email || '';
     allWorkspaces = me.workspaces || [];
     allBoards = me.boards || [];
+    setHubTab(activeViewTab);
+    setBoardLayout(boardLayout);
     renderWorkspaces();
     renderBoards();
 

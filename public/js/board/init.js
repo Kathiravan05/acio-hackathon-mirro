@@ -17,6 +17,7 @@ function updateSelectionUI() {
     selectionBar.hidden = true;
     updateLayersUI();
     if (typeof emitPresenceSelection === 'function') emitPresenceSelection();
+    if (typeof aiFacilitatorCtrl !== 'undefined' && aiFacilitatorCtrl) aiFacilitatorCtrl.updateSelectionSummary();
     return;
   }
   const selected = objects.filter((o) => selectedIds.has(o.id));
@@ -25,6 +26,7 @@ function updateSelectionUI() {
     selectionBar.hidden = true;
     updateLayersUI();
     if (typeof emitPresenceSelection === 'function') emitPresenceSelection();
+    if (typeof aiFacilitatorCtrl !== 'undefined' && aiFacilitatorCtrl) aiFacilitatorCtrl.updateSelectionSummary();
     return;
   }
   selectionBar.hidden = false;
@@ -122,6 +124,7 @@ function updateSelectionUI() {
   sendBackBtn.disabled = !canMoveDown;
   updateLayersUI();
   if (typeof emitPresenceSelection === 'function') emitPresenceSelection();
+  if (typeof aiFacilitatorCtrl !== 'undefined' && aiFacilitatorCtrl) aiFacilitatorCtrl.updateSelectionSummary();
 }
 
 function updateBoardBgUI() {
@@ -206,12 +209,84 @@ bringForwardBtn.addEventListener('click', () => arrangeSelection('forward'));
 sendBackwardBtn.addEventListener('click', () => arrangeSelection('backward'));
 sendBackBtn.addEventListener('click', () => arrangeSelection('back'));
 
+const boardMenuWrap = document.getElementById('boardMenuWrap');
+const boardMenuBtn = document.getElementById('boardMenuBtn');
+const boardMenuPopover = document.getElementById('boardMenuPopover');
+const exportControlWrap = document.getElementById('exportControlWrap');
+const exportMenuBtn = document.getElementById('exportMenuBtn');
+const exportSubmenu = document.getElementById('exportSubmenu');
+const exportPngBtn = document.getElementById('exportPngBtn');
+const exportSvgBtn = document.getElementById('exportSvgBtn');
+const exportPdfBtn = document.getElementById('exportPdfBtn');
+
+function closeBoardMenu() {
+  if (!boardMenuPopover || boardMenuPopover.hidden) return;
+  boardMenuPopover.hidden = true;
+  if (boardMenuBtn) boardMenuBtn.setAttribute('aria-expanded', 'false');
+  if (bgPopover) bgPopover.hidden = true;
+  if (bgMenuBtn) bgMenuBtn.setAttribute('aria-expanded', 'false');
+  if (exportSubmenu) exportSubmenu.hidden = true;
+  if (exportMenuBtn) exportMenuBtn.setAttribute('aria-expanded', 'false');
+}
+
+if (boardMenuBtn && boardMenuPopover) {
+  boardMenuBtn.addEventListener('click', () => {
+    const nextOpen = boardMenuPopover.hidden;
+    boardMenuPopover.hidden = !nextOpen;
+    boardMenuBtn.setAttribute('aria-expanded', String(nextOpen));
+    if (!nextOpen) {
+      if (bgPopover) bgPopover.hidden = true;
+      if (bgMenuBtn) bgMenuBtn.setAttribute('aria-expanded', 'false');
+      if (exportSubmenu) exportSubmenu.hidden = true;
+      if (exportMenuBtn) exportMenuBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+
+if (exportMenuBtn && exportSubmenu) {
+  exportMenuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const nextOpen = exportSubmenu.hidden;
+    exportSubmenu.hidden = !nextOpen;
+    exportMenuBtn.setAttribute('aria-expanded', String(nextOpen));
+    if (nextOpen && bgPopover) {
+      bgPopover.hidden = true;
+      if (bgMenuBtn) bgMenuBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+if (exportPngBtn) {
+  exportPngBtn.addEventListener('click', () => {
+    closeBoardMenu();
+    if (typeof exportBoardAsPng === 'function') exportBoardAsPng();
+  });
+}
+if (exportSvgBtn) {
+  exportSvgBtn.addEventListener('click', () => {
+    closeBoardMenu();
+    if (typeof exportBoardAsSvg === 'function') exportBoardAsSvg();
+  });
+}
+if (exportPdfBtn) {
+  exportPdfBtn.addEventListener('click', () => {
+    closeBoardMenu();
+    if (typeof exportBoardAsPdf === 'function') exportBoardAsPdf();
+  });
+}
+
 bgMenuBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  bgPopover.hidden = !bgPopover.hidden;
+  const nextOpen = bgPopover.hidden;
+  bgPopover.hidden = !nextOpen;
+  bgMenuBtn.setAttribute('aria-expanded', String(nextOpen));
+  if (nextOpen && exportSubmenu) {
+    exportSubmenu.hidden = true;
+    if (exportMenuBtn) exportMenuBtn.setAttribute('aria-expanded', 'false');
+  }
 });
 bgColorPicker.addEventListener('change', (e) => applyBoardBgColor(e.target.value));
 layersBtn.addEventListener('click', () => {
+  closeBoardMenu();
   layersPanel.hidden = !layersPanel.hidden;
   if (!layersPanel.hidden) {
     updateLayersUI();
@@ -227,8 +302,11 @@ layersCloseBtn.addEventListener('click', () => {
 });
 stackPopoverCloseBtn.addEventListener('click', closeStackPopover);
 document.addEventListener('click', (e) => {
-  if (!bgPopover.hidden && !bgControlWrap.contains(e.target)) {
+  if (boardMenuPopover && !boardMenuPopover.hidden && boardMenuWrap && !boardMenuWrap.contains(e.target)) {
+    closeBoardMenu();
+  } else if (!bgPopover.hidden && !bgControlWrap.contains(e.target)) {
     bgPopover.hidden = true;
+    bgMenuBtn.setAttribute('aria-expanded', 'false');
   }
   if (stackPopover && !stackPopover.hidden && !stackPopover.contains(e.target) && e.target !== canvas) {
     closeStackPopover();
@@ -326,6 +404,7 @@ document.addEventListener('keydown', (e) => {
   else if (canEdit && key === 'l') setTool('connector');
   else if (canEdit && key === 'f') setTool('frame');
   else if (key === 'escape') {
+    closeBoardMenu();
     closeStackPopover();
     setTool('select');
     selectedIds.clear();
@@ -351,11 +430,13 @@ undoBtn.addEventListener('click', () => history.undo().catch((err) => showToast(
 redoBtn.addEventListener('click', () => history.redo().catch((err) => showToast(err.message)));
 
 activityBtn.addEventListener('click', () => {
+  closeBoardMenu();
   openActivityModal({ boardId, boardName: currentBoardName, onToast: showToast });
 });
 
 if (historyBtn) {
   historyBtn.addEventListener('click', () => {
+    closeBoardMenu();
     openHistoryModal({
       boardId,
       boardName: currentBoardName,
@@ -384,6 +465,7 @@ if (historyBtn) {
 
 let commentsCtrl = null;
 let notifCenter = null;
+let aiFacilitatorCtrl = null;
 
 function getCommentPinSummary() {
   return commentsCtrl ? commentsCtrl.getOpenPinSummary() : { byObject: new Map(), canvasPins: [] };
@@ -391,6 +473,10 @@ function getCommentPinSummary() {
 
 function handleBoardCommentEvent(msg) {
   if (commentsCtrl) commentsCtrl.handleWsEvent(msg);
+}
+
+function handleBoardAiEvent(msg) {
+  if (aiFacilitatorCtrl) aiFacilitatorCtrl.handleWsEvent(msg);
 }
 
 function handleBoardNotificationEvent(msg) {
@@ -431,17 +517,27 @@ function openCommentFromCanvas(info) {
   });
 }
 
+if (aiBtn) {
+  aiBtn.addEventListener('click', () => {
+    closeBoardMenu();
+    if (aiFacilitatorCtrl) aiFacilitatorCtrl.open();
+  });
+}
+
 if (commentsBtn) {
   commentsBtn.addEventListener('click', () => {
+    closeBoardMenu();
     if (commentsCtrl) commentsCtrl.open({ target: null });
   });
 }
 
 shareBtn.addEventListener('click', () => {
+  closeBoardMenu();
   openShareModal({ boardId, boardName: currentBoardName, onToast: showToast });
 });
 
 logoutBtn.addEventListener('click', async () => {
+  closeBoardMenu();
   if (typeof resetBoardPresence === 'function') resetBoardPresence();
   if (typeof realtimeSync !== 'undefined') realtimeSync.destroy();
   try {
@@ -467,14 +563,17 @@ function showAccessDenied() {
   if (syncStatusBadge) syncStatusBadge.hidden = true;
   if (presenceStack) presenceStack.hidden = true;
   if (typeof resetBoardPresence === 'function') resetBoardPresence();
+  closeBoardMenu();
   bgControlWrap.hidden = true;
   bgPopover.hidden = true;
+  if (exportControlWrap) exportControlWrap.hidden = true;
   layersBtn.style.display = 'none';
   layersPanel.hidden = true;
   undoBtn.style.display = 'none';
   redoBtn.style.display = 'none';
   activityBtn.style.display = 'none';
   if (historyBtn) historyBtn.style.display = 'none';
+  if (aiBtn) aiBtn.style.display = 'none';
   if (commentsBtn) commentsBtn.style.display = 'none';
   if (notifBtn) notifBtn.style.display = 'none';
   shareBtn.style.display = 'none';
@@ -496,6 +595,7 @@ function applyBoardRoleUI(nextRole, { announce = false, sharedByName = null, sha
   canEdit = role === 'owner' || role === 'editor';
   canComment = role === 'owner' || role === 'editor' || role === 'commenter';
   if (commentsCtrl) commentsCtrl.setRole(role);
+  if (aiFacilitatorCtrl) aiFacilitatorCtrl.setRole(role);
 
   roleBadgeEl.textContent = role;
   if (sharedByName !== null) {
@@ -680,6 +780,35 @@ async function init() {
         onToast: showToast,
       });
       notifCenter.refresh();
+    }
+
+    if (typeof createAiFacilitatorController === 'function') {
+      aiFacilitatorCtrl = createAiFacilitatorController({
+        boardId,
+        activityDotEl: aiActiveDot,
+        getSelectedStickyIds: () => objects.filter((o) => selectedIds.has(o.id) && o.type === 'sticky').map((o) => o.id),
+        onApplied: (job) => {
+          const createdIds = job?.applyMeta?.createdIds;
+          if (Array.isArray(createdIds) && createdIds.length > 0 && canEdit) {
+            selectedIds = new Set(createdIds.filter((id) => Boolean(findObj(id))));
+            updateSelectionUI();
+            fitToContent();
+          }
+          scheduleRender();
+        },
+        onUndoStateChanged: () => {
+          if (typeof realtimeSync !== 'undefined' && realtimeSync.isActive()) {
+            const snap = realtimeSync.getUndoState();
+            const aiUndo = aiFacilitatorCtrl ? aiFacilitatorCtrl.hasAnyUndoableAiJob() : false;
+            const aiRedo = aiFacilitatorCtrl ? aiFacilitatorCtrl.hasAnyRedoableAiJob() : false;
+            undoBtn.disabled = !canEdit || (!snap.canUndo && !aiUndo);
+            redoBtn.disabled = !canEdit || (!snap.canRedo && !aiRedo);
+          }
+        },
+        onToast: showToast,
+      });
+      aiFacilitatorCtrl.setRole(board.role);
+      aiFacilitatorCtrl.loadJobs();
     }
 
     const params = new URLSearchParams(window.location.search);

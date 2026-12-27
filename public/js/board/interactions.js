@@ -14,6 +14,7 @@ viewportEl.addEventListener('wheel', (e) => {
     panX -= e.deltaX;
     panY -= e.deltaY;
     if (editingId) positionInlineEditor();
+    if (typeof markViewportInteracting === 'function') markViewportInteracting();
     scheduleRender();
   }
 }, { passive: false });
@@ -204,6 +205,7 @@ canvas.addEventListener('pointermove', (e) => {
     dragState.movedDist = Math.max(dragState.movedDist || 0, Math.hypot(dx, dy));
     panX = dragState.startPanX + dx;
     panY = dragState.startPanY + dy;
+    if (typeof markViewportInteracting === 'function') markViewportInteracting();
     scheduleRender();
     return;
   }

@@ -21,9 +21,11 @@
     "test:api": "node --test --test-reporter=spec tests/api-rbac.test.js"
   },
   "dependencies": {
+    "@google/genai": "^2.4.0",
     "dotenv": "^17.0.0",
     "express": "^5.1.0",
     "mysql2": "^3.14.0",
+    "redis": "^5.11.0",
     "ws": "^8.18.0",
     "yjs": "^13.6.27"
   }

@@ -116,3 +116,12 @@ npm run test:load
 ```
 
 *(Note: `npm run test:api` is only for running `tests/api-rbac.test.js` standalone against an already-running server—it is already included in `npm test`.)*
+
+---
+
+## 6. M6 AI Facilitator Unit-Test Addendum
+
+- **Suite:** `tests/unit/ai-facilitator.test.js` (**10 / 10 PASSED** in container via `node --test --test-reporter=spec tests/unit/ai-facilitator.test.js`)
+- **Covers:** Pure validation, layout overlap avoidance, voice-to-diagram auto-intent detection (`auto` / `diagram` / `sticky`), and AI mutation/undo field-level merge helpers.
+- **Not Yet Added:** No dedicated M6 real-MySQL integration suite or Playwright E2E spec currently exists; historical M1–M5 live MySQL metrics above (`167/167`) remain unchanged.
+
